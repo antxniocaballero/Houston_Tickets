@@ -1,0 +1,18 @@
+# Antonio - Guia para manejarse en GitHub
+git status                          # Ver qué archivos has modificado
+git add .                           # Preparar todos los cambios para subir
+git commit -m "mensaje del cambio"  # Guardar una versión local con descripción
+git push                            # Subir tus commits a GitHub
+
+# RAMAS (TRABAJAR SIN PISARSE)
+git branch                          # Ver todas las ramas y en cuál estás
+git checkout feature/Antonio        # Cambiar a tu rama personal
+git checkout main                   # Cambiar a la rama principal
+git pull                            # Descargar los últimos cambios de GitHub
+
+# FUSIONAR TU RAMA EN MAIN
+git checkout main                   # 1) Ir a main
+git pull                            # 2) Actualizar main por si hay cambios nuevos
+git merge feature/Antonio           # 3) Traer los cambios de tu rama a main
+git push                            # 4) Subir main actualizado a GitHub
+git checkout feature/Antonio        # 5) Volver a tu rama para seguir trabajando

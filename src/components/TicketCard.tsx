@@ -1,6 +1,11 @@
 import { StyleSheet, Text, TouchableOpacity, View } from "react-native";
 import { useApp } from "../context/AppContext";
-import { EstadoTicket, Importancia, Ticket } from "../types/ticket";
+import {
+  CategoriaTicket,
+  EstadoTicket,
+  Importancia,
+  Ticket,
+} from "../types/ticket";
 
 interface Props {
   ticket: Ticket;
@@ -25,20 +30,34 @@ export function TicketCard({ ticket, onPress }: Props) {
 
   const colorEstado = (est: EstadoTicket) => {
     switch (est) {
-      case "Nueva":
+      case "Abierto":
         return { bg: "#EFF6FF", text: "#1D4ED8" };
-      case "En proceso":
+      case "En curso":
         return { bg: "#F3E8FF", text: "#7E22CE" };
-      case "Terminada":
+      case "Resuelto":
         return { bg: "#DCFCE7", text: "#15803D" };
-      case "Eliminada":
+      case "Cerrado":
         return { bg: "#F3F4F6", text: "#4B5563" };
     }
   };
 
+  const etiquetasEstado: Record<EstadoTicket, string> = {
+    Abierto: t.estadoAbierto,
+    "En curso": t.estadoEnCurso,
+    Resuelto: t.estadoResuelto,
+    Cerrado: t.estadoCerrado,
+  };
+  const etiquetasCategoria: Record<CategoriaTicket, string> = {
+    Hardware: t.categoriaHardware,
+    Software: t.categoriaSoftware,
+    Red: t.categoriaRed,
+    Correo: t.categoriaCorreo,
+    Otros: t.categoriaOtros,
+  };
   const impStyle = colorImportancia(ticket.importancia);
   const estStyle = colorEstado(ticket.estado);
   const numComentarios = ticket.comentarios?.length || 0;
+  const categoria = ticket.categoria ?? "Otros";
 
   return (
     <TouchableOpacity
@@ -51,7 +70,7 @@ export function TicketCard({ ticket, onPress }: Props) {
       <View style={styles.topRow}>
         <View style={[styles.badge, { backgroundColor: estStyle.bg }]}>
           <Text style={[styles.badgeText, { color: estStyle.text }]}>
-            {ticket.estado}
+            {etiquetasEstado[ticket.estado]}
           </Text>
         </View>
         <View style={styles.rightBadges}>
@@ -88,6 +107,20 @@ export function TicketCard({ ticket, onPress }: Props) {
       <Text style={[styles.desc, { color: theme.textMuted }]} numberOfLines={2}>
         {ticket.descripcion}
       </Text>
+      <View
+        style={[
+          styles.metaBadge,
+          {
+            alignSelf: "flex-start",
+            backgroundColor: theme.cardSecondary,
+            marginBottom: 10,
+          },
+        ]}
+      >
+        <Text style={[styles.metaText, { color: theme.textSecondary }]}>
+          {etiquetasCategoria[categoria]}
+        </Text>
+      </View>
 
       <View style={[styles.footer, { borderTopColor: theme.border }]}>
         <Text style={[styles.tecnico, { color: theme.textSecondary }]}>

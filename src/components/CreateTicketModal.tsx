@@ -15,7 +15,13 @@ import {
 import { useApp } from "../context/AppContext";
 import { sugerirClasificacionIA } from "../services/aiService";
 import {
+  ErrorValidacionTicket,
+  validarDatosTicket,
+} from "../services/ticketFlow";
+import {
+  CATEGORIAS_TICKET,
   IMPORTANCIAS,
+  CategoriaTicket,
   Importancia,
   TECNICOS_DISPONIBLES,
 } from "../types/ticket";
@@ -27,6 +33,7 @@ interface Props {
     titulo: string,
     desc: string,
     imp: Importancia,
+    categoria: CategoriaTicket,
     tecnico: string,
     imagenUri?: string,
   ) => void;
@@ -37,7 +44,8 @@ export function CreateTicketModal({ visible, onClose, onCreate }: Props) {
 
   const [titulo, setTitulo] = useState("");
   const [descripcion, setDescripcion] = useState("");
-  const [importancia, setImportancia] = useState<Importancia>("Media");
+  const [importancia, setImportancia] = useState<Importancia | null>(null);
+  const [categoria, setCategoria] = useState<CategoriaTicket | null>(null);
   const [tecnico, setTecnico] = useState("Sin asignar");
   const [imagenUri, setImagenUri] = useState<string | undefined>(undefined);
   const [cargandoIA, setCargandoIA] = useState(false);
@@ -76,17 +84,39 @@ export function CreateTicketModal({ visible, onClose, onCreate }: Props) {
   };
 
   const handleGuardar = () => {
-    if (!titulo.trim() || !descripcion.trim()) {
-      Alert.alert("Houston Tickets", t.errorCampos);
+    const error = validarDatosTicket(
+      titulo,
+      descripcion,
+      categoria,
+      importancia,
+    );
+    if (error) {
+      const mensajesError: Record<ErrorValidacionTicket, string> = {
+        titulo: t.errorTituloMinimo,
+        descripcion: t.errorDescripcionMinima,
+        categoria: t.errorCategoriaRequerida,
+        importancia: t.errorImportanciaRequerida,
+      };
+      Alert.alert("Houston Tickets", mensajesError[error]);
       return;
     }
-    onCreate(titulo, descripcion, importancia, tecnico, imagenUri);
+    if (!categoria || !importancia) return;
+    onCreate(titulo, descripcion, importancia, categoria, tecnico, imagenUri);
     setTitulo("");
     setDescripcion("");
-    setImportancia("Media");
+    setImportancia(null);
+    setCategoria(null);
     setTecnico("Sin asignar");
     setImagenUri(undefined);
     onClose();
+  };
+
+  const etiquetasCategoria: Record<CategoriaTicket, string> = {
+    Hardware: t.categoriaHardware,
+    Software: t.categoriaSoftware,
+    Red: t.categoriaRed,
+    Correo: t.categoriaCorreo,
+    Otros: t.categoriaOtros,
   };
 
   return (
@@ -248,6 +278,42 @@ export function CreateTicketModal({ visible, onClose, onCreate }: Props) {
                       ]}
                     >
                       {imp}
+                    </Text>
+                  </TouchableOpacity>
+                );
+              })}
+            </View>
+
+            <Text
+              style={[
+                styles.label,
+                { color: theme.textSecondary, marginTop: 12 },
+              ]}
+            >
+              {t.categoriaTicket}
+            </Text>
+            <View style={styles.optionsRow}>
+              {CATEGORIAS_TICKET.map((cat) => {
+                const sel = categoria === cat;
+                return (
+                  <TouchableOpacity
+                    key={cat}
+                    style={[
+                      styles.chip,
+                      {
+                        backgroundColor: sel ? theme.accent : theme.inputBg,
+                        borderColor: sel ? theme.accent : theme.border,
+                      },
+                    ]}
+                    onPress={() => setCategoria(cat)}
+                  >
+                    <Text
+                      style={[
+                        styles.chipText,
+                        { color: sel ? "#FFFFFF" : theme.textSecondary },
+                      ]}
+                    >
+                      {etiquetasCategoria[cat]}
                     </Text>
                   </TouchableOpacity>
                 );

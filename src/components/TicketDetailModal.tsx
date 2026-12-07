@@ -14,7 +14,18 @@ import {
 } from "react-native";
 import { useApp } from "../context/AppContext";
 import { analizarIncidenciaIA } from "../services/aiService";
-import { ESTADOS, TECNICOS_DISPONIBLES, Ticket } from "../types/ticket";
+import {
+  CATEGORIAS_TICKET,
+  ESTADOS,
+  IMPORTANCIAS,
+  esSiguienteEstado,
+  CategoriaTicket,
+  EstadoTicket,
+  Importancia,
+  RolUsuario,
+  Ticket,
+  UsuarioPublico,
+} from "../types/ticket";
 
 interface Props {
   ticket: Ticket | null;
@@ -29,9 +40,104 @@ export function TicketDetailModal({
   onUpdate,
   onAddComment,
 }: Props) {
-  const { theme, t } = useApp();
+  const { theme, t, usuarioActual, usuarios } = useApp();
   const [nuevoComentario, setNuevoComentario] = useState("");
   const [analizando, setAnalizando] = useState(false);
+  const puedeAvanzarEstado =
+    usuarioActual?.rol === "Tecnico" || usuarioActual?.rol === "Admin";
+  const esAdmin = usuarioActual?.rol === "Admin";
+  const usuariosAsignables = usuarios.filter(
+    (
+      usuario,
+    ): usuario is UsuarioPublico & {
+      rol: Extract<RolUsuario, "Tecnico" | "Admin">;
+    } =>
+      usuario.activo !== false &&
+      (usuario.rol === "Tecnico" || usuario.rol === "Admin"),
+  );
+  const etiquetasEstado: Record<EstadoTicket, string> = {
+    Abierto: t.estadoAbierto,
+    "En curso": t.estadoEnCurso,
+    Resuelto: t.estadoResuelto,
+    Cerrado: t.estadoCerrado,
+  };
+  const etiquetasRol: Record<RolUsuario, string> = {
+    Cliente: t.rolCliente,
+    Tecnico: t.rolTecnico,
+    Admin: t.rolAdmin,
+  };
+  const etiquetasCategoria: Record<CategoriaTicket, string> = {
+    Hardware: t.categoriaHardware,
+    Software: t.categoriaSoftware,
+    Red: t.categoriaRed,
+    Correo: t.categoriaCorreo,
+    Otros: t.categoriaOtros,
+  };
+  const etiquetasImportancia: Record<Importancia, string> = {
+    Baja: t.prioridadBaja,
+    Media: t.prioridadMedia,
+    Alta: t.prioridadAlta,
+    Crítica: t.prioridadCritica,
+  };
+  const traducirAccionEvento = (accion: string) =>
+    ({
+      "Creación del ticket": t.historialAccionCreacion,
+      "Cambio de estado": t.historialAccionEstado,
+      "Asignación de técnico": t.historialAccionAsignacion,
+      "Edición del título": t.historialAccionEditarTitulo,
+      "Edición de la descripción": t.historialAccionEditarDescripcion,
+      "Edición de prioridad/categoría":
+        t.historialAccionEditarPrioridadCategoria,
+    })[accion] ?? accion;
+  const traducirEstadoEvento = (estado: string) =>
+    ESTADOS.includes(estado as EstadoTicket)
+      ? etiquetasEstado[estado as EstadoTicket]
+      : estado;
+  const traducirCategoriaEvento = (categoria: string) =>
+    CATEGORIAS_TICKET.includes(categoria as CategoriaTicket)
+      ? etiquetasCategoria[categoria as CategoriaTicket]
+      : categoria;
+  const traducirImportanciaEvento = (importancia: string) =>
+    IMPORTANCIAS.includes(importancia as Importancia)
+      ? etiquetasImportancia[importancia as Importancia]
+      : importancia;
+  const traducirDetalleEvento = (accion: string, detalle: string) => {
+    if (accion === "Cambio de estado") {
+      const [anterior, siguiente] = detalle.split(" -> ");
+      if (siguiente) {
+        return `${traducirEstadoEvento(anterior)} -> ${traducirEstadoEvento(siguiente)}`;
+      }
+    }
+    if (accion === "Asignación de técnico") {
+      if (detalle === "Técnico sin asignar") return t.historialTecnicoSinAsignar;
+      if (detalle.startsWith("Asignado a ")) {
+        return `${t.historialAsignadoA} ${detalle.slice("Asignado a ".length)}`;
+      }
+    }
+    if (accion === "Creación del ticket" && detalle.startsWith("Ticket creado: ")) {
+      return `${t.historialTicketCreado}: ${detalle.slice("Ticket creado: ".length)}`;
+    }
+    if (detalle === "Título actualizado") return t.historialTituloActualizado;
+    if (detalle === "Descripción actualizada") {
+      return t.historialDescripcionActualizada;
+    }
+    if (accion === "Edición de prioridad/categoría") {
+      const separador = detalle.indexOf(": ");
+      if (separador >= 0) {
+        const campo = detalle.slice(0, separador);
+        const [anterior, siguiente] = detalle
+          .slice(separador + 2)
+          .split(" -> ");
+        if (siguiente && campo === "Prioridad") {
+          return `${t.importancia}: ${traducirImportanciaEvento(anterior)} -> ${traducirImportanciaEvento(siguiente)}`;
+        }
+        if (siguiente && campo === "Categoría") {
+          return `${t.categoriaTicket}: ${traducirCategoriaEvento(anterior)} -> ${traducirCategoriaEvento(siguiente)}`;
+        }
+      }
+    }
+    return detalle;
+  };
 
   const generarDiagnostico = async () => {
     if (!ticket) return;
@@ -150,33 +256,61 @@ export function TicketDetailModal({
               >
                 {t.estadoActual}
               </Text>
-              <View style={styles.optionsRow}>
-                {ESTADOS.map((est) => {
-                  const sel = ticket.estado === est;
-                  return (
-                    <TouchableOpacity
-                      key={est}
-                      style={[
-                        styles.chip,
-                        {
-                          backgroundColor: sel ? theme.accent : theme.inputBg,
-                          borderColor: sel ? theme.accent : theme.border,
-                        },
-                      ]}
-                      onPress={() => onUpdate(ticket.id, { estado: est })}
-                    >
-                      <Text
+              {puedeAvanzarEstado ? (
+                <View style={styles.optionsRow}>
+                  {ESTADOS.map((est) => {
+                    const sel = ticket.estado === est;
+                    const permitido =
+                      sel || esSiguienteEstado(ticket.estado, est);
+                    return (
+                      <TouchableOpacity
+                        key={est}
+                        disabled={!permitido}
                         style={[
-                          styles.chipText,
-                          { color: sel ? "#FFFFFF" : theme.textSecondary },
+                          styles.chip,
+                          {
+                            backgroundColor: sel
+                              ? theme.accent
+                              : theme.inputBg,
+                            borderColor: sel ? theme.accent : theme.border,
+                            opacity: permitido ? 1 : 0.45,
+                          },
                         ]}
+                        onPress={() => {
+                          if (permitido) onUpdate(ticket.id, { estado: est });
+                        }}
                       >
-                        {est}
-                      </Text>
-                    </TouchableOpacity>
-                  );
-                })}
-              </View>
+                        <Text
+                          style={[
+                            styles.chipText,
+                            {
+                              color: sel ? "#FFFFFF" : theme.textSecondary,
+                            },
+                          ]}
+                        >
+                          {etiquetasEstado[est]}
+                        </Text>
+                      </TouchableOpacity>
+                    );
+                  })}
+                </View>
+              ) : (
+                <View style={styles.optionsRow}>
+                  <View
+                    style={[
+                      styles.chip,
+                      {
+                        backgroundColor: theme.cardSecondary,
+                        borderColor: theme.border,
+                      },
+                    ]}
+                  >
+                    <Text style={[styles.chipText, { color: theme.text }]}>
+                      {etiquetasEstado[ticket.estado]}
+                    </Text>
+                  </View>
+                </View>
+              )}
 
               {/* Técnico */}
               <Text
@@ -187,33 +321,154 @@ export function TicketDetailModal({
               >
                 {t.asignarTecnico}
               </Text>
-              <View style={styles.optionsRow}>
-                {TECNICOS_DISPONIBLES.map((tec) => {
-                  const sel = ticket.tecnico === tec;
-                  return (
-                    <TouchableOpacity
-                      key={tec}
+              {esAdmin ? (
+                <View style={styles.optionsRow}>
+                  <TouchableOpacity
+                    style={[
+                      styles.chip,
+                      {
+                        backgroundColor:
+                          ticket.tecnico === "Sin asignar"
+                            ? theme.accent
+                            : theme.inputBg,
+                        borderColor:
+                          ticket.tecnico === "Sin asignar"
+                            ? theme.accent
+                            : theme.border,
+                      },
+                    ]}
+                    onPress={() =>
+                      onUpdate(ticket.id, { tecnico: "Sin asignar" })
+                    }
+                  >
+                    <Text
                       style={[
-                        styles.chip,
+                        styles.chipText,
                         {
-                          backgroundColor: sel ? theme.accent : theme.inputBg,
-                          borderColor: sel ? theme.accent : theme.border,
+                          color:
+                            ticket.tecnico === "Sin asignar"
+                              ? "#FFFFFF"
+                              : theme.textSecondary,
                         },
                       ]}
-                      onPress={() => onUpdate(ticket.id, { tecnico: tec })}
                     >
+                      {t.sinAsignarTecnico}
+                    </Text>
+                  </TouchableOpacity>
+                  {usuariosAsignables.map((usuario) => {
+                    const sel = ticket.tecnico === usuario.nombre;
+                    return (
+                      <TouchableOpacity
+                        key={usuario.email}
+                        style={[
+                          styles.chip,
+                          {
+                            backgroundColor: sel ? theme.accent : theme.inputBg,
+                            borderColor: sel ? theme.accent : theme.border,
+                          },
+                        ]}
+                        onPress={() =>
+                          onUpdate(ticket.id, { tecnico: usuario.nombre })
+                        }
+                      >
+                        <Text
+                          style={[
+                            styles.chipText,
+                            { color: sel ? "#FFFFFF" : theme.textSecondary },
+                          ]}
+                        >
+                          {usuario.nombre} · {etiquetasRol[usuario.rol]}
+                        </Text>
+                      </TouchableOpacity>
+                    );
+                  })}
+                </View>
+              ) : (
+                <View style={styles.optionsRow}>
+                  <View
+                    style={[
+                      styles.chip,
+                      {
+                        backgroundColor: theme.cardSecondary,
+                        borderColor: theme.border,
+                      },
+                    ]}
+                  >
+                    <Text style={[styles.chipText, { color: theme.text }]}>
+                      {ticket.tecnico}
+                    </Text>
+                  </View>
+                </View>
+              )}
+
+              <Text
+                style={[
+                  styles.label,
+                  { color: theme.textSecondary, marginTop: 20 },
+                ]}
+              >
+                {t.historialCambios}
+              </Text>
+              {ticket.historial && ticket.historial.length > 0 ? (
+                ticket.historial.map((evento) => {
+                  const rolEvento =
+                    evento.usuarioRol === "Admin"
+                      ? etiquetasRol.Admin
+                      : evento.usuarioRol === "Tecnico"
+                        ? etiquetasRol.Tecnico
+                        : evento.usuarioRol === "Cliente"
+                          ? etiquetasRol.Cliente
+                          : evento.usuarioRol;
+                  return (
+                    <View
+                      key={evento.id}
+                      style={[
+                        styles.historyEntry,
+                        {
+                          backgroundColor: theme.inputBg,
+                          borderColor: theme.border,
+                        },
+                      ]}
+                    >
+                      <View style={styles.commentHeader}>
+                        <Text
+                          style={[styles.commentAuthor, { color: theme.text }]}
+                        >
+                          {evento.usuarioNombre} · {rolEvento}
+                        </Text>
+                        <Text
+                          style={[
+                            styles.commentDate,
+                            { color: theme.textMuted },
+                          ]}
+                        >
+                          {evento.fecha}
+                        </Text>
+                      </View>
                       <Text
                         style={[
-                          styles.chipText,
-                          { color: sel ? "#FFFFFF" : theme.textSecondary },
+                          styles.historyAction,
+                          { color: theme.accentText },
                         ]}
                       >
-                        {tec}
+                        {traducirAccionEvento(evento.accion)}
                       </Text>
-                    </TouchableOpacity>
+                      <Text
+                        style={[
+                          styles.commentText,
+                          { color: theme.textSecondary },
+                        ]}
+                      >
+                        {traducirDetalleEvento(evento.accion, evento.detalle)}
+                      </Text>
+                    </View>
                   );
-                })}
-              </View>
+                })
+              ) : (
+                <Text style={[styles.noComments, { color: theme.textMuted }]}>
+                  {t.sinHistorialCambios}
+                </Text>
+              )}
 
               {/* Bitácora */}
               <Text
@@ -226,39 +481,56 @@ export function TicketDetailModal({
               </Text>
 
               {ticket.comentarios && ticket.comentarios.length > 0 ? (
-                ticket.comentarios.map((c) => (
-                  <View
-                    key={c.id}
-                    style={[
-                      styles.commentBox,
-                      {
-                        backgroundColor: theme.inputBg,
-                        borderColor: theme.border,
-                      },
-                    ]}
-                  >
-                    <View style={styles.commentHeader}>
-                      <Text
-                        style={[styles.commentAuthor, { color: theme.text }]}
-                      >
-                        {c.autor}
-                      </Text>
-                      <Text
-                        style={[styles.commentDate, { color: theme.textMuted }]}
-                      >
-                        {c.fecha}
-                      </Text>
-                    </View>
-                    <Text
+                ticket.comentarios.map((c) => {
+                  const autorCuenta =
+                    usuarios.find(
+                      (usuario) =>
+                        !!c.autorEmail &&
+                        usuario.email.toLowerCase() ===
+                          c.autorEmail.toLowerCase(),
+                    ) ??
+                    usuarios.find((usuario) => usuario.nombre === c.autor);
+                  const rolAutor = c.rolAutor ?? autorCuenta?.rol;
+                  return (
+                    <View
+                      key={c.id}
                       style={[
-                        styles.commentText,
-                        { color: theme.textSecondary },
+                        styles.commentBox,
+                        {
+                          backgroundColor: theme.inputBg,
+                          borderColor: theme.border,
+                        },
                       ]}
                     >
-                      {c.texto}
-                    </Text>
-                  </View>
-                ))
+                      <View style={styles.commentHeader}>
+                        <Text
+                          style={[styles.commentAuthor, { color: theme.text }]}
+                        >
+                          {c.autor} ·{" "}
+                          {rolAutor
+                            ? etiquetasRol[rolAutor]
+                            : t.rolNoDisponible}
+                        </Text>
+                        <Text
+                          style={[
+                            styles.commentDate,
+                            { color: theme.textMuted },
+                          ]}
+                        >
+                          {c.fecha}
+                        </Text>
+                      </View>
+                      <Text
+                        style={[
+                          styles.commentText,
+                          { color: theme.textSecondary },
+                        ]}
+                      >
+                        {c.texto}
+                      </Text>
+                    </View>
+                  );
+                })
               ) : (
                 <Text style={[styles.noComments, { color: theme.textMuted }]}>
                   {t.sinNotas}
@@ -358,6 +630,13 @@ const styles = StyleSheet.create({
     marginBottom: 8,
     borderWidth: 1,
   },
+  historyEntry: {
+    borderRadius: 12,
+    padding: 12,
+    marginBottom: 8,
+    borderWidth: 1,
+  },
+  historyAction: { fontSize: 12, fontWeight: "700", marginBottom: 3 },
   commentHeader: {
     flexDirection: "row",
     justifyContent: "space-between",

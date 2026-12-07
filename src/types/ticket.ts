@@ -1,10 +1,28 @@
-export type EstadoTicket = "Nueva" | "En proceso" | "Terminada" | "Eliminada";
+export type EstadoTicket = "Abierto" | "En curso" | "Resuelto" | "Cerrado";
 export type Importancia = "Baja" | "Media" | "Alta" | "Crítica";
+export type CategoriaTicket =
+  | "Hardware"
+  | "Software"
+  | "Red"
+  | "Correo"
+  | "Otros";
+export type RolUsuario = "Cliente" | "Tecnico" | "Admin";
 
 export interface Comentario {
   id: string;
   autor: string;
+  autorEmail?: string;
+  rolAutor?: RolUsuario;
   texto: string;
+  fecha: string;
+}
+
+export interface EventoHistorial {
+  id: string;
+  usuarioNombre: string;
+  usuarioRol: string;
+  accion: string;
+  detalle: string;
   fecha: string;
 }
 
@@ -13,11 +31,16 @@ export interface Ticket {
   titulo: string;
   descripcion: string;
   importancia: Importancia;
+  categoria?: CategoriaTicket;
   estado: EstadoTicket;
   tecnico: string;
   fecha: string;
   imagenUri?: string;
   diagnosticoIA?: string;
+  creadorEmail?: string;
+  creadorNombre?: string;
+  eliminado?: boolean;
+  historial?: EventoHistorial[];
   comentarios: Comentario[];
 }
 
@@ -25,7 +48,11 @@ export interface CuentaUsuario {
   email: string;
   password: string;
   nombre: string;
+  rol?: RolUsuario;
+  activo?: boolean;
 }
+
+export type UsuarioPublico = Omit<CuentaUsuario, "password">;
 
 export const TECNICOS_DISPONIBLES = [
   "Sin asignar",
@@ -36,9 +63,23 @@ export const TECNICOS_DISPONIBLES = [
 ];
 
 export const ESTADOS: EstadoTicket[] = [
-  "Nueva",
-  "En proceso",
-  "Terminada",
-  "Eliminada",
+  "Abierto",
+  "En curso",
+  "Resuelto",
+  "Cerrado",
 ];
+
+export const CATEGORIAS_TICKET: CategoriaTicket[] = [
+  "Hardware",
+  "Software",
+  "Red",
+  "Correo",
+  "Otros",
+];
+
+export const esSiguienteEstado = (
+  estadoActual: EstadoTicket,
+  nuevoEstado: EstadoTicket,
+) => ESTADOS[ESTADOS.indexOf(estadoActual) + 1] === nuevoEstado;
+
 export const IMPORTANCIAS: Importancia[] = ["Baja", "Media", "Alta", "Crítica"];

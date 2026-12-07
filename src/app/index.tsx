@@ -13,6 +13,11 @@ import {
   View,
 } from "react-native";
 import { useApp } from "../context/AppContext";
+import {
+  ErrorValidacionEntrada,
+  validarCredenciales,
+  validarDatosRegistro,
+} from "../services/ticketFlow";
 
 export default function AuthScreen() {
   const router = useRouter();
@@ -59,24 +64,47 @@ export default function AuthScreen() {
       return;
     }
 
+    const mensajesError: Record<ErrorValidacionEntrada, string> = {
+      nombre: t.errorNombreMinimo,
+      correo: t.errorEmailInvalido,
+      contrasena: t.errorContrasenaMinima,
+    };
+    const errorValidacion = esRegistro
+      ? validarDatosRegistro(nombre, email, password)
+      : validarCredenciales(email, password);
+    if (errorValidacion) {
+      Alert.alert("Houston Tickets", mensajesError[errorValidacion]);
+      return;
+    }
+
     if (esRegistro) {
-      if (!nombre.trim()) {
-        Alert.alert("Houston Tickets", t.errorNombre);
-        return;
-      }
       const res = registrarCuenta(nombre, email, password);
       if (res.ok) {
         router.replace("/dashboard");
       } else {
-        Alert.alert("Error", res.error);
+        Alert.alert(
+          "Error",
+          res.error === "duplicado"
+            ? t.errorCorreoRegistrado
+            : res.error
+              ? mensajesError[res.error]
+              : t.errorCredenciales,
+        );
       }
     } else {
-      const ok = iniciarSesion(email, password);
-      if (ok) {
-        router.replace("/dashboard");
-      } else {
-        Alert.alert("Houston Tickets", t.errorCredenciales);
-      }
+      manejarInicioSesion(email, password);
+    }
+  };
+
+  const manejarInicioSesion = (emailAcceso: string, passwordAcceso: string) => {
+    const resultado = iniciarSesion(emailAcceso, passwordAcceso);
+    if (resultado === true) {
+      router.replace("/dashboard");
+    } else {
+      Alert.alert(
+        "Houston Tickets",
+        resultado === "inactivo" ? t.errorUsuarioInactivo : t.errorCredenciales,
+      );
     }
   };
 
@@ -139,7 +167,7 @@ export default function AuthScreen() {
                   color: theme.text,
                 },
               ]}
-              placeholder="antxniocaballero@gmail.com"
+              placeholder="antxnio@gmail.com"
               placeholderTextColor={theme.textMuted}
               keyboardType="email-address"
               autoCapitalize="none"
@@ -186,6 +214,7 @@ export default function AuthScreen() {
               {esRegistro ? t.irALogin : t.irARegistro}
             </Text>
           </TouchableOpacity>
+
         </View>
       </KeyboardAvoidingView>
     </SafeAreaView>
