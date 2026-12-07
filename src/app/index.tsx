@@ -1,98 +1,240 @@
-import * as Device from 'expo-device';
-import { Platform, StyleSheet } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { useRouter } from "expo-router";
+import { useEffect, useState } from "react";
+import {
+  ActivityIndicator,
+  Alert,
+  KeyboardAvoidingView,
+  Platform,
+  SafeAreaView,
+  StyleSheet,
+  Text,
+  TextInput,
+  TouchableOpacity,
+  View,
+} from "react-native";
+import { useApp } from "../context/AppContext";
 
-import { AnimatedIcon } from '@/components/animated-icon';
-import { HintRow } from '@/components/hint-row';
-import { ThemedText } from '@/components/themed-text';
-import { ThemedView } from '@/components/themed-view';
-import { WebBadge } from '@/components/web-badge';
-import { BottomTabInset, MaxContentWidth, Spacing } from '@/constants/theme';
+export default function AuthScreen() {
+  const router = useRouter();
+  const {
+    usuarioActual,
+    cargandoDatos,
+    iniciarSesion,
+    registrarCuenta,
+    theme,
+    t,
+  } = useApp();
 
-function getDevMenuHint() {
-  if (Platform.OS === 'web') {
-    return <ThemedText type="small">use browser devtools</ThemedText>;
-  }
-  if (Device.isDevice) {
+  const [esRegistro, setEsRegistro] = useState(false);
+  const [nombre, setNombre] = useState("");
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+
+  useEffect(() => {
+    if (!cargandoDatos && usuarioActual) {
+      router.replace("/dashboard");
+    }
+  }, [cargandoDatos, usuarioActual]);
+
+  if (cargandoDatos) {
     return (
-      <ThemedText type="small">
-        shake device or press <ThemedText type="code">m</ThemedText> in terminal
-      </ThemedText>
+      <SafeAreaView
+        style={[
+          styles.container,
+          {
+            backgroundColor: theme.background,
+            justifyContent: "center",
+            alignItems: "center",
+          },
+        ]}
+      >
+        <ActivityIndicator size="large" color={theme.accent} />
+      </SafeAreaView>
     );
   }
-  const shortcut = Platform.OS === 'android' ? 'cmd+m (or ctrl+m)' : 'cmd+d';
+
+  const manejarAuth = () => {
+    if (!email.trim() || !password.trim()) {
+      Alert.alert("Houston Tickets", t.errorCampos);
+      return;
+    }
+
+    if (esRegistro) {
+      if (!nombre.trim()) {
+        Alert.alert("Houston Tickets", t.errorNombre);
+        return;
+      }
+      const res = registrarCuenta(nombre, email, password);
+      if (res.ok) {
+        router.replace("/dashboard");
+      } else {
+        Alert.alert("Error", res.error);
+      }
+    } else {
+      const ok = iniciarSesion(email, password);
+      if (ok) {
+        router.replace("/dashboard");
+      } else {
+        Alert.alert("Houston Tickets", t.errorCredenciales);
+      }
+    }
+  };
+
   return (
-    <ThemedText type="small">
-      press <ThemedText type="code">{shortcut}</ThemedText>
-    </ThemedText>
-  );
-}
+    <SafeAreaView
+      style={[styles.container, { backgroundColor: theme.background }]}
+    >
+      <KeyboardAvoidingView
+        behavior={Platform.OS === "ios" ? "padding" : "height"}
+        style={styles.inner}
+      >
+        <View
+          style={[
+            styles.card,
+            { backgroundColor: theme.card, borderColor: theme.border },
+          ]}
+        >
+          <Text style={[styles.badge, { color: theme.accent }]}>
+            {t.sistemaSoporte}
+          </Text>
+          <Text style={[styles.title, { color: theme.text }]}>
+            Houston Tickets
+          </Text>
+          <Text style={[styles.subtitle, { color: theme.textMuted }]}>
+            {esRegistro ? t.registroSubtitulo : t.loginSubtitulo}
+          </Text>
 
-export default function HomeScreen() {
-  return (
-    <ThemedView style={styles.container}>
-      <SafeAreaView style={styles.safeArea}>
-        <ThemedView style={styles.heroSection}>
-          <AnimatedIcon />
-          <ThemedText type="title" style={styles.title}>
-            Welcome to&nbsp;Expo
-          </ThemedText>
-        </ThemedView>
+          {esRegistro && (
+            <View style={styles.inputGroup}>
+              <Text style={[styles.label, { color: theme.textSecondary }]}>
+                {t.nombreCompleto}
+              </Text>
+              <TextInput
+                style={[
+                  styles.input,
+                  {
+                    backgroundColor: theme.inputBg,
+                    borderColor: theme.border,
+                    color: theme.text,
+                  },
+                ]}
+                placeholder="Antonio José Caballero"
+                placeholderTextColor={theme.textMuted}
+                value={nombre}
+                onChangeText={setNombre}
+              />
+            </View>
+          )}
 
-        <ThemedText type="code" style={styles.code}>
-          get started
-        </ThemedText>
+          <View style={styles.inputGroup}>
+            <Text style={[styles.label, { color: theme.textSecondary }]}>
+              {t.correo}
+            </Text>
+            <TextInput
+              style={[
+                styles.input,
+                {
+                  backgroundColor: theme.inputBg,
+                  borderColor: theme.border,
+                  color: theme.text,
+                },
+              ]}
+              placeholder="antxniocaballero@gmail.com"
+              placeholderTextColor={theme.textMuted}
+              keyboardType="email-address"
+              autoCapitalize="none"
+              value={email}
+              onChangeText={setEmail}
+            />
+          </View>
 
-        <ThemedView type="backgroundElement" style={styles.stepContainer}>
-          <HintRow
-            title="Try editing"
-            hint={<ThemedText type="code">src/app/index.tsx</ThemedText>}
-          />
-          <HintRow title="Dev tools" hint={getDevMenuHint()} />
-          <HintRow
-            title="Fresh start"
-            hint={<ThemedText type="code">npm run reset-project</ThemedText>}
-          />
-        </ThemedView>
+          <View style={styles.inputGroup}>
+            <Text style={[styles.label, { color: theme.textSecondary }]}>
+              {t.contrasena}
+            </Text>
+            <TextInput
+              style={[
+                styles.input,
+                {
+                  backgroundColor: theme.inputBg,
+                  borderColor: theme.border,
+                  color: theme.text,
+                },
+              ]}
+              placeholder="••••"
+              placeholderTextColor={theme.textMuted}
+              secureTextEntry
+              value={password}
+              onChangeText={setPassword}
+            />
+          </View>
 
-        {Platform.OS === 'web' && <WebBadge />}
-      </SafeAreaView>
-    </ThemedView>
+          <TouchableOpacity
+            style={[styles.primaryBtn, { backgroundColor: theme.primary }]}
+            onPress={manejarAuth}
+          >
+            <Text style={[styles.primaryBtnText, { color: theme.primaryText }]}>
+              {esRegistro ? t.crearCuenta : t.entrar}
+            </Text>
+          </TouchableOpacity>
+
+          <TouchableOpacity
+            style={styles.switchBtn}
+            onPress={() => setEsRegistro(!esRegistro)}
+          >
+            <Text style={[styles.switchText, { color: theme.accent }]}>
+              {esRegistro ? t.irALogin : t.irARegistro}
+            </Text>
+          </TouchableOpacity>
+        </View>
+      </KeyboardAvoidingView>
+    </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    justifyContent: 'center',
-    flexDirection: 'row',
+  container: { flex: 1 },
+  inner: { flex: 1, justifyContent: "center", padding: 24 },
+  card: {
+    borderRadius: 20,
+    padding: 28,
+    borderWidth: 1,
+    shadowColor: "#0F172A",
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.05,
+    shadowRadius: 12,
+    elevation: 3,
   },
-  safeArea: {
-    flex: 1,
-    paddingHorizontal: Spacing.four,
-    alignItems: 'center',
-    gap: Spacing.three,
-    paddingBottom: BottomTabInset + Spacing.three,
-    maxWidth: MaxContentWidth,
+  badge: {
+    fontSize: 11,
+    fontWeight: "700",
+    letterSpacing: 1.2,
+    textAlign: "center",
+    marginBottom: 6,
   },
-  heroSection: {
-    alignItems: 'center',
-    justifyContent: 'center',
-    flex: 1,
-    paddingHorizontal: Spacing.four,
-    gap: Spacing.four,
+  title: { fontSize: 28, fontWeight: "800", textAlign: "center" },
+  subtitle: {
+    fontSize: 14,
+    textAlign: "center",
+    marginTop: 6,
+    marginBottom: 24,
   },
-  title: {
-    textAlign: 'center',
+  inputGroup: { marginBottom: 16 },
+  label: { fontSize: 13, fontWeight: "600", marginBottom: 6 },
+  input: {
+    borderWidth: 1,
+    borderRadius: 12,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+    fontSize: 15,
   },
-  code: {
-    textTransform: 'uppercase',
+  primaryBtn: {
+    borderRadius: 12,
+    paddingVertical: 14,
+    alignItems: "center",
+    marginTop: 8,
   },
-  stepContainer: {
-    gap: Spacing.three,
-    alignSelf: 'stretch',
-    paddingHorizontal: Spacing.three,
-    paddingVertical: Spacing.four,
-    borderRadius: Spacing.four,
-  },
+  primaryBtnText: { fontSize: 15, fontWeight: "700" },
+  switchBtn: { marginTop: 16, alignItems: "center" },
+  switchText: { fontSize: 14, fontWeight: "600" },
 });
