@@ -2,27 +2,29 @@ import AsyncStorage from "@react-native-async-storage/async-storage";
 import React, { createContext, useContext, useEffect, useState } from "react";
 import { Idioma, TRADUCCIONES } from "../constants/i18n";
 import { darkTheme, lightTheme, ThemeColors } from "../constants/theme";
+import { supabase } from "../lib/supabase";
 import {
-  Comentario,
-  CategoriaTicket,
-  CATEGORIAS_TICKET,
-  CuentaUsuario,
-  EstadoTicket,
-  ESTADOS,
-  Importancia,
-  RolUsuario,
-  Ticket,
-  UsuarioPublico,
-} from "../types/ticket";
-import {
-  autenticarCuenta,
   actualizarTicketConHistorial,
+  autenticarCuenta,
   crearTicketConHistorial,
   crearTicketsDemostracion,
   ErrorRegistro,
   validarDatosRegistro,
   validarDatosTicket,
 } from "../services/ticketFlow";
+import {
+  CATEGORIAS_TICKET,
+  CategoriaTicket,
+  Comentario,
+  CuentaUsuario,
+  ESTADOS,
+  EstadoTicket,
+  EventoHistorial,
+  Importancia,
+  RolUsuario,
+  Ticket,
+  UsuarioPublico,
+} from "../types/ticket";
 
 interface AppContextType {
   usuarioActual: CuentaUsuario | null;
@@ -50,6 +52,7 @@ interface AppContextType {
   actualizarTicket: (id: string, cambios: Partial<Ticket>) => void;
   agregarComentario: (ticketId: string, texto: string) => void;
   vaciarEliminados: () => void;
+  recargarTicketsDesdeNube: () => Promise<void>;
   isDarkMode: boolean;
   toggleDarkMode: () => void;
   theme: ThemeColors;
@@ -163,15 +166,85 @@ const normalizarTicketGuardado = (ticket: Ticket): Ticket => {
       ...comentario,
       autorEmail: normalizarCorreoDemo(comentario.autorEmail),
     })),
-    categoria: CATEGORIAS_TICKET.includes(
-      categoriaGuardada as CategoriaTicket,
-    )
+    historial: ticket.historial ?? [],
+    categoria: CATEGORIAS_TICKET.includes(categoriaGuardada as CategoriaTicket)
       ? categoriaGuardada
       : "Otros",
     estado: estadoMigrado,
     ...(estadoGuardado === "Eliminada" ? { eliminado: true } : {}),
   };
 };
+
+interface FilaTicketSupabase {
+  id: string;
+  titulo: string;
+  descripcion: string;
+  estado: string;
+  importancia: string;
+  categoria: string;
+  tecnico: string;
+  creador_email: string | null;
+  imagen_uri: string | null;
+  diagnostico_ia: string | null;
+  eliminado: boolean;
+  fecha: string;
+  created_at?: string;
+}
+
+interface FilaComentarioSupabase {
+  id: string;
+  ticket_id: string;
+  autor: string;
+  autor_email: string | null;
+  rol_autor: RolUsuario | null;
+  texto: string;
+  fecha: string;
+}
+
+interface FilaHistorialSupabase {
+  id: string;
+  ticket_id: string;
+  usuario_nombre: string;
+  usuario_rol: string;
+  accion: string;
+  detalle: string;
+  fecha: string;
+}
+
+const ticketToSupabaseRow = (ticket: Ticket) => ({
+  id: ticket.id,
+  titulo: ticket.titulo,
+  descripcion: ticket.descripcion,
+  estado: ticket.estado,
+  importancia: ticket.importancia,
+  categoria: ticket.categoria ?? "Otros",
+  tecnico: ticket.tecnico,
+  creador_email: ticket.creadorEmail ?? null,
+  imagen_uri: ticket.imagenUri ?? null,
+  diagnostico_ia: ticket.diagnosticoIA ?? null,
+  eliminado: Boolean(ticket.eliminado),
+  fecha: ticket.fecha,
+});
+
+const comentarioToSupabaseRow = (ticketId: string, c: Comentario) => ({
+  id: c.id,
+  ticket_id: ticketId,
+  autor: c.autor,
+  autor_email: c.autorEmail ?? null,
+  rol_autor: c.rolAutor ?? null,
+  texto: c.texto,
+  fecha: c.fecha,
+});
+
+const historialToSupabaseRow = (ticketId: string, h: EventoHistorial) => ({
+  id: h.id,
+  ticket_id: ticketId,
+  usuario_nombre: h.usuarioNombre,
+  usuario_rol: h.usuarioRol,
+  accion: h.accion,
+  detalle: h.detalle,
+  fecha: h.fecha,
+});
 
 const AppContext = createContext<AppContextType | undefined>(undefined);
 
@@ -182,6 +255,147 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [tickets, setTickets] = useState<Ticket[]>([]);
   const [isDarkMode, setIsDarkMode] = useState(false);
   const [idioma, setIdioma] = useState<Idioma>("es");
+
+  const sincronizarTicketsCompletosASupabase = async (
+    listaTickets: Ticket[],
+  ) => {
+    try {
+      if (listaTickets.length === 0) return;
+
+      const filasTickets = listaTickets.map(ticketToSupabaseRow);
+      const { error: errTickets } = await supabase
+        .from("tickets")
+        .upsert(filasTickets, { onConflict: "id" });
+
+      if (errTickets) {
+        console.error("Error subiendo tickets a Supabase:", errTickets.message);
+        return;
+      }
+
+      const filasComentarios = listaTickets.flatMap((tk) =>
+        (tk.comentarios ?? []).map((c) => comentarioToSupabaseRow(tk.id, c)),
+      );
+      if (filasComentarios.length > 0) {
+        const { error: errComentarios } = await supabase
+          .from("ticket_comentarios")
+          .upsert(filasComentarios, { onConflict: "id" });
+        if (errComentarios) {
+          console.error(
+            "Error subiendo comentarios a Supabase:",
+            errComentarios.message,
+          );
+        }
+      }
+
+      const filasHistorial = listaTickets.flatMap((tk) =>
+        (tk.historial ?? []).map((h) => historialToSupabaseRow(tk.id, h)),
+      );
+      if (filasHistorial.length > 0) {
+        const { error: errHistorial } = await supabase
+          .from("ticket_historial")
+          .upsert(filasHistorial, { onConflict: "id" });
+        if (errHistorial) {
+          console.error(
+            "Error subiendo historial a Supabase:",
+            errHistorial.message,
+          );
+        }
+      }
+    } catch (error) {
+      console.error("Error inesperado sincronizando con Supabase:", error);
+    }
+  };
+
+  const obtenerTicketsDesdeSupabase = async (): Promise<Ticket[] | null> => {
+    try {
+      const [resTickets, resComentarios, resHistorial] = await Promise.all([
+        supabase
+          .from("tickets")
+          .select("*")
+          .order("created_at", { ascending: false }),
+        supabase
+          .from("ticket_comentarios")
+          .select("*")
+          .order("created_at", { ascending: true }),
+        supabase
+          .from("ticket_historial")
+          .select("*")
+          .order("created_at", { ascending: true }),
+      ]);
+
+      if (resTickets.error) {
+        console.error(
+          "Error leyendo tickets desde Supabase:",
+          resTickets.error.message,
+        );
+        return null;
+      }
+
+      const filasTickets = (resTickets.data ?? []) as FilaTicketSupabase[];
+      const filasComentarios = (resComentarios.data ??
+        []) as FilaComentarioSupabase[];
+      const filasHistorial = (resHistorial.data ??
+        []) as FilaHistorialSupabase[];
+
+      const comentariosPorTicket = new Map<string, Comentario[]>();
+      filasComentarios.forEach((c) => {
+        const lista = comentariosPorTicket.get(c.ticket_id) ?? [];
+        lista.push({
+          id: c.id,
+          autor: c.autor,
+          autorEmail: c.autor_email ?? undefined,
+          rolAutor: c.rol_autor ?? undefined,
+          texto: c.texto,
+          fecha: c.fecha,
+        });
+        comentariosPorTicket.set(c.ticket_id, lista);
+      });
+
+      const historialPorTicket = new Map<string, EventoHistorial[]>();
+      filasHistorial.forEach((h) => {
+        const lista = historialPorTicket.get(h.ticket_id) ?? [];
+        lista.push({
+          id: h.id,
+          usuarioNombre: h.usuario_nombre,
+          usuarioRol: h.usuario_rol,
+          accion: h.accion,
+          detalle: h.detalle,
+          fecha: h.fecha,
+        });
+        historialPorTicket.set(h.ticket_id, lista);
+      });
+
+      return filasTickets.map((fila) =>
+        normalizarTicketGuardado({
+          id: fila.id,
+          titulo: fila.titulo,
+          descripcion: fila.descripcion,
+          estado: fila.estado as EstadoTicket,
+          importancia: fila.importancia as Importancia,
+          categoria: fila.categoria as CategoriaTicket,
+          tecnico: fila.tecnico,
+          creadorEmail: fila.creador_email ?? undefined,
+          imagenUri: fila.imagen_uri ?? undefined,
+          diagnosticoIA: fila.diagnostico_ia ?? undefined,
+          eliminado: fila.eliminado,
+          fecha: fila.fecha,
+          comentarios: comentariosPorTicket.get(fila.id) ?? [],
+          historial: historialPorTicket.get(fila.id) ?? [],
+        }),
+      );
+    } catch (error) {
+      console.error("Error de red consultando Supabase:", error);
+      return null;
+    }
+  };
+
+  const recargarTicketsDesdeNube = async () => {
+    const nube = await obtenerTicketsDesdeSupabase();
+    if (nube) {
+      setTickets(nube);
+      await AsyncStorage.setItem(KEYS.TICKETS, JSON.stringify(nube));
+    }
+  };
 
   useEffect(() => {
     const cargarEstado = async () => {
@@ -216,28 +430,42 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           const correoSesion = normalizarCorreoDemo(emailGuardado);
           setSesionEmail(correoSesion ?? null);
           if (correoSesion !== emailGuardado) {
-            await AsyncStorage.setItem(
-              KEYS.SESION_EMAIL,
-              correoSesion ?? "",
-            );
+            await AsyncStorage.setItem(KEYS.SESION_EMAIL, correoSesion ?? "");
           }
         }
-        const ticketsGuardadosArray = ticketsGuardados
-          ? (JSON.parse(ticketsGuardados) as Ticket[])
-          : [];
-        const ticketsActualizados =
-          ticketsGuardadosArray.length > 0
-            ? ticketsGuardadosArray.map(normalizarTicketGuardado)
-            : demoTicketsInicializados === "true"
-              ? []
-              : crearTicketsDemostracion();
-        setTickets(ticketsActualizados);
+
         if (darkGuardado) setIsDarkMode(JSON.parse(darkGuardado));
         if (idiomaGuardado) setIdioma(idiomaGuardado as Idioma);
-        await AsyncStorage.setItem(
-          KEYS.TICKETS,
-          JSON.stringify(ticketsActualizados),
-        );
+
+        const ticketsRemotos = await obtenerTicketsDesdeSupabase();
+        if (ticketsRemotos && ticketsRemotos.length > 0) {
+          setTickets(ticketsRemotos);
+          await AsyncStorage.setItem(
+            KEYS.TICKETS,
+            JSON.stringify(ticketsRemotos),
+          );
+        } else {
+          const ticketsGuardadosArray = ticketsGuardados
+            ? (JSON.parse(ticketsGuardados) as Ticket[])
+            : [];
+          const ticketsActualizados =
+            ticketsGuardadosArray.length > 0
+              ? ticketsGuardadosArray.map(normalizarTicketGuardado)
+              : demoTicketsInicializados === "true"
+                ? []
+                : crearTicketsDemostracion();
+
+          setTickets(ticketsActualizados);
+          await AsyncStorage.setItem(
+            KEYS.TICKETS,
+            JSON.stringify(ticketsActualizados),
+          );
+
+          if (ticketsRemotos && ticketsActualizados.length > 0) {
+            await sincronizarTicketsCompletosASupabase(ticketsActualizados);
+          }
+        }
+
         if (demoTicketsInicializados !== "true") {
           await AsyncStorage.setItem(KEYS.DEMO_TICKETS_INICIALIZADOS, "true");
         }
@@ -246,7 +474,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           JSON.stringify(cuentasActualizadas),
         );
       } catch (error) {
-        console.error("Error cargando datos locales:", error);
+        console.error("Error cargando datos:", error);
       } finally {
         setCargandoDatos(false);
       }
@@ -270,6 +498,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const guardarTickets = async (nuevosTickets: Ticket[]) => {
     setTickets(nuevosTickets);
     await AsyncStorage.setItem(KEYS.TICKETS, JSON.stringify(nuevosTickets));
+    await sincronizarTicketsCompletosASupabase(nuevosTickets);
   };
 
   const iniciarSesion = (email: string, password: string) => {
@@ -383,7 +612,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       },
       usuarioActual,
     );
-    guardarTickets([nuevo, ...tickets]);
+    void guardarTickets([nuevo, ...tickets]);
   };
 
   const actualizarTicket = (id: string, cambios: Partial<Ticket>) => {
@@ -411,7 +640,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     const actualizados = tickets.map((t) =>
       t.id === id ? ticketActualizado : t,
     );
-    guardarTickets(actualizados);
+    void guardarTickets(actualizados);
   };
 
   const agregarComentario = (ticketId: string, texto: string) => {
@@ -430,12 +659,29 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         ? { ...t, comentarios: [...(t.comentarios || []), nuevoComentario] }
         : t,
     );
-    guardarTickets(actualizados);
+    void guardarTickets(actualizados);
   };
 
   const vaciarEliminados = () => {
+    const eliminadosIds = tickets.filter((t) => t.eliminado).map((t) => t.id);
     const filtrados = tickets.filter((t) => !t.eliminado);
-    guardarTickets(filtrados);
+    setTickets(filtrados);
+    void AsyncStorage.setItem(KEYS.TICKETS, JSON.stringify(filtrados));
+
+    if (eliminadosIds.length > 0) {
+      void supabase
+        .from("tickets")
+        .delete()
+        .in("id", eliminadosIds)
+        .then(({ error }) => {
+          if (error) {
+            console.error(
+              "Error eliminando tickets en Supabase:",
+              error.message,
+            );
+          }
+        });
+    }
   };
 
   const toggleDarkMode = async () => {
@@ -469,6 +715,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         actualizarTicket,
         agregarComentario,
         vaciarEliminados,
+        recargarTicketsDesdeNube,
         isDarkMode,
         toggleDarkMode,
         theme,

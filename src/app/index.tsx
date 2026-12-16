@@ -214,7 +214,6 @@ export default function AuthScreen() {
               {esRegistro ? t.irALogin : t.irARegistro}
             </Text>
           </TouchableOpacity>
-
         </View>
       </KeyboardAvoidingView>
     </SafeAreaView>
