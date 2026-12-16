@@ -58,7 +58,7 @@ export default function AuthScreen() {
     );
   }
 
-  const manejarAuth = () => {
+  const manejarAuth = async () => {
     if (!email.trim() || !password.trim()) {
       Alert.alert("Houston Tickets", t.errorCampos);
       return;
@@ -78,7 +78,7 @@ export default function AuthScreen() {
     }
 
     if (esRegistro) {
-      const res = registrarCuenta(nombre, email, password);
+      const res = await registrarCuenta(nombre, email, password);
       if (res.ok) {
         router.replace("/dashboard");
       } else {
@@ -86,9 +86,11 @@ export default function AuthScreen() {
           "Error",
           res.error === "duplicado"
             ? t.errorCorreoRegistrado
-            : res.error
-              ? mensajesError[res.error]
-              : t.errorCredenciales,
+            : res.error === "sincronizacion"
+              ? t.errorSincronizacion
+              : res.error
+                ? mensajesError[res.error]
+                : t.errorCredenciales,
         );
       }
     } else {

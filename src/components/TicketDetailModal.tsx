@@ -32,6 +32,7 @@ interface Props {
   onClose: () => void;
   onUpdate: (id: string, cambios: Partial<Ticket>) => void;
   onAddComment: (ticketId: string, texto: string) => void;
+  onOpenTicket: (id: string) => void;
 }
 
 export function TicketDetailModal({
@@ -39,10 +40,20 @@ export function TicketDetailModal({
   onClose,
   onUpdate,
   onAddComment,
+  onOpenTicket,
 }: Props) {
-  const { theme, t, usuarioActual, usuarios } = useApp();
+  const {
+    theme,
+    t,
+    usuarioActual,
+    usuarios,
+    tickets,
+    vincularTickets,
+    desvincularTickets,
+  } = useApp();
   const [nuevoComentario, setNuevoComentario] = useState("");
   const [analizando, setAnalizando] = useState(false);
+  const [busquedaRelacionados, setBusquedaRelacionados] = useState("");
   const puedeAvanzarEstado =
     usuarioActual?.rol === "Tecnico" || usuarioActual?.rol === "Admin";
   const esAdmin = usuarioActual?.rol === "Admin";
@@ -55,6 +66,27 @@ export function TicketDetailModal({
       usuario.activo !== false &&
       (usuario.rol === "Tecnico" || usuario.rol === "Admin"),
   );
+  const ticketsVisibles = tickets.filter(
+    (item) =>
+      !item.eliminado &&
+      (usuarioActual?.rol === "Admin" ||
+        (usuarioActual?.rol === "Tecnico"
+          ? item.tecnico === usuarioActual.nombre
+          : item.creadorEmail?.toLowerCase() ===
+            usuarioActual?.email.toLowerCase())),
+  );
+  const idsRelacionados = ticket?.ticketsRelacionados ?? [];
+  const ticketsRelacionados = idsRelacionados
+    .map((id) => ticketsVisibles.find((item) => item.id === id))
+    .filter((item): item is Ticket => item !== undefined);
+  const ticketsParaVincular = ticketsVisibles.filter((item) => {
+    const consulta = busquedaRelacionados.trim().toLowerCase();
+    return (
+      item.id !== ticket?.id &&
+      !idsRelacionados.includes(item.id) &&
+      `${item.id} ${item.titulo}`.toLowerCase().includes(consulta)
+    );
+  });
   const etiquetasEstado: Record<EstadoTicket, string> = {
     Abierto: t.estadoAbierto,
     "En curso": t.estadoEnCurso,
@@ -88,6 +120,9 @@ export function TicketDetailModal({
       "Edición de la descripción": t.historialAccionEditarDescripcion,
       "Edición de prioridad/categoría":
         t.historialAccionEditarPrioridadCategoria,
+      "Vinculación de ticket": t.historialAccionVincularTicket,
+      "Desvinculación de ticket": t.historialAccionDesvincularTicket,
+      "Nuevo comentario": t.historialAccionComentario,
     })[accion] ?? accion;
   const traducirEstadoEvento = (estado: string) =>
     ESTADOS.includes(estado as EstadoTicket)
@@ -120,6 +155,12 @@ export function TicketDetailModal({
     if (detalle === "Título actualizado") return t.historialTituloActualizado;
     if (detalle === "Descripción actualizada") {
       return t.historialDescripcionActualizada;
+    }
+    if (detalle.startsWith("Ticket relacionado: ")) {
+      return `${t.historialTicketRelacionado}: ${detalle.slice("Ticket relacionado: ".length)}`;
+    }
+    if (detalle.startsWith("Comentario añadido: ")) {
+      return `${t.historialComentarioAnadido}: ${detalle.slice("Comentario añadido: ".length)}`;
     }
     if (accion === "Edición de prioridad/categoría") {
       const separador = detalle.indexOf(": ");
@@ -201,6 +242,108 @@ export function TicketDetailModal({
                   style={styles.attachedImage}
                 />
               )}
+
+              <Text
+                style={[
+                  styles.label,
+                  { color: theme.textSecondary, marginTop: 20 },
+                ]}
+              >
+                {t.ticketsRelacionados}
+              </Text>
+              {ticketsRelacionados.length > 0 ? (
+                ticketsRelacionados.map((relacionado) => (
+                  <View
+                    key={relacionado.id}
+                    style={[
+                      styles.relatedTicket,
+                      {
+                        backgroundColor: theme.inputBg,
+                        borderColor: theme.border,
+                      },
+                    ]}
+                  >
+                    <TouchableOpacity
+                      accessibilityRole="button"
+                      style={styles.relatedTicketLink}
+                      onPress={() => onOpenTicket(relacionado.id)}
+                    >
+                      <Text
+                        style={[
+                          styles.relatedTicketTitle,
+                          { color: theme.accentText },
+                        ]}
+                      >
+                        {relacionado.titulo}
+                      </Text>
+                      <Text
+                        style={[
+                          styles.relatedTicketId,
+                          { color: theme.textMuted },
+                        ]}
+                      >
+                        #{relacionado.id}
+                      </Text>
+                    </TouchableOpacity>
+                    <TouchableOpacity
+                      accessibilityRole="button"
+                      onPress={() =>
+                        desvincularTickets(ticket.id, relacionado.id)
+                      }
+                    >
+                      <Text
+                        style={[styles.unlinkText, { color: theme.danger }]}
+                      >
+                        {t.desvincular}
+                      </Text>
+                    </TouchableOpacity>
+                  </View>
+                ))
+              ) : (
+                <Text style={[styles.noComments, { color: theme.textMuted }]}>
+                  {t.sinTicketsRelacionados}
+                </Text>
+              )}
+              <TextInput
+                accessibilityLabel={t.buscarTicketRelacionado}
+                style={[
+                  styles.relatedSearch,
+                  {
+                    backgroundColor: theme.inputBg,
+                    borderColor: theme.border,
+                    color: theme.text,
+                  },
+                ]}
+                placeholder={t.buscarTicketRelacionado}
+                placeholderTextColor={theme.textMuted}
+                value={busquedaRelacionados}
+                onChangeText={setBusquedaRelacionados}
+              />
+              {ticketsParaVincular.slice(0, 8).map((candidato) => (
+                <TouchableOpacity
+                  key={candidato.id}
+                  accessibilityRole="button"
+                  style={[
+                    styles.relatedCandidate,
+                    { borderBottomColor: theme.border },
+                  ]}
+                  onPress={() => {
+                    vincularTickets(ticket.id, candidato.id);
+                    setBusquedaRelacionados("");
+                  }}
+                >
+                  <Text
+                    style={[styles.relatedTicketTitle, { color: theme.text }]}
+                  >
+                    {candidato.titulo}
+                  </Text>
+                  <Text
+                    style={[styles.relatedTicketId, { color: theme.textMuted }]}
+                  >
+                    #{candidato.id}
+                  </Text>
+                </TouchableOpacity>
+              ))}
 
               {/* Copiloto IA */}
               <View
@@ -602,6 +745,35 @@ const styles = StyleSheet.create({
     height: 170,
     borderRadius: 12,
     marginTop: 12,
+  },
+  relatedTicket: {
+    flexDirection: "row",
+    alignItems: "center",
+    borderWidth: 1,
+    borderRadius: 12,
+    padding: 12,
+    marginBottom: 8,
+    gap: 12,
+  },
+  relatedTicketLink: { flex: 1 },
+  relatedTicketTitle: { fontSize: 13, fontWeight: "700" },
+  relatedTicketId: { fontSize: 11, marginTop: 3 },
+  unlinkText: { fontSize: 12, fontWeight: "700" },
+  relatedSearch: {
+    borderWidth: 1,
+    borderRadius: 12,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    fontSize: 14,
+    marginTop: 8,
+    marginBottom: 4,
+  },
+  relatedCandidate: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "center",
+    paddingVertical: 10,
+    borderBottomWidth: 1,
   },
   aiSection: { marginTop: 16, borderRadius: 14, padding: 14, borderWidth: 1 },
   aiHeader: {

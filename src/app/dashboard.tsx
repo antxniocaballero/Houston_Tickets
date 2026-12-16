@@ -530,6 +530,7 @@ export default function DashboardScreen() {
         onClose={() => setTicketSeleccionadoId(null)}
         onUpdate={actualizarTicket}
         onAddComment={agregarComentario}
+        onOpenTicket={setTicketSeleccionadoId}
       />
     </SafeAreaView>
   );

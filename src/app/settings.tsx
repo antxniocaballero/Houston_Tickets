@@ -39,6 +39,7 @@ export default function SettingsScreen() {
     actualizarPerfil,
     actualizarRolUsuario,
     alternarEstadoUsuario,
+    eliminarUsuario,
     cerrarSesion,
     isDarkMode,
     toggleDarkMode,
@@ -127,19 +128,52 @@ export default function SettingsScreen() {
     }
   };
 
-  const handleGuardarPerfil = () => {
+  const mostrarErrorSincronizacion = () => {
+    Alert.alert("Houston Tickets", t.errorSincronizacion);
+  };
+
+  const handleGuardarPerfil = async () => {
     if (!nombre.trim()) {
       Alert.alert("Error", t.errorNombre);
       return;
     }
-    actualizarPerfil(nombre, nuevaPassword);
-    setNuevaPassword("");
-    Alert.alert("Houston Tickets", t.perfilActualizado);
+    try {
+      await actualizarPerfil(nombre, nuevaPassword);
+      setNuevaPassword("");
+      Alert.alert("Houston Tickets", t.perfilActualizado);
+    } catch {
+      mostrarErrorSincronizacion();
+    }
   };
 
-  const handleVaciarEliminados = () => {
-    vaciarEliminados();
-    Alert.alert("Houston Tickets", t.eliminadosVaciados);
+  const handleVaciarEliminados = async () => {
+    try {
+      await vaciarEliminados();
+      Alert.alert("Houston Tickets", t.eliminadosVaciados);
+    } catch {
+      mostrarErrorSincronizacion();
+    }
+  };
+
+  const confirmarEliminarUsuario = (email: string) => {
+    Alert.alert("Houston Tickets", t.confirmarEliminarCuenta, [
+      { text: t.cancelar, style: "cancel" },
+      {
+        text: t.eliminarCuenta,
+        style: "destructive",
+        onPress: () => {
+          void eliminarUsuario(email).catch(mostrarErrorSincronizacion);
+        },
+      },
+    ]);
+  };
+
+  const ejecutarCambioUsuario = async (accion: () => Promise<void>) => {
+    try {
+      await accion();
+    } catch {
+      mostrarErrorSincronizacion();
+    }
   };
 
   const handleLogout = () => {
@@ -354,7 +388,9 @@ export default function SettingsScreen() {
                               },
                             ]}
                             onPress={() =>
-                              actualizarRolUsuario(cuenta.email, rol)
+                              void ejecutarCambioUsuario(() =>
+                                actualizarRolUsuario(cuenta.email, rol),
+                              )
                             }
                           >
                             <Text
@@ -388,7 +424,11 @@ export default function SettingsScreen() {
                           opacity: puedeDesactivar ? 1 : 0.55,
                         },
                       ]}
-                      onPress={() => alternarEstadoUsuario(cuenta.email)}
+                      onPress={() =>
+                        void ejecutarCambioUsuario(() =>
+                          alternarEstadoUsuario(cuenta.email),
+                        )
+                      }
                     >
                       <Text
                         style={[
@@ -413,6 +453,43 @@ export default function SettingsScreen() {
                         ]}
                       >
                         {t.noDesactivarAdminActual}
+                      </Text>
+                    )}
+                    <TouchableOpacity
+                      accessibilityRole="button"
+                      disabled={esCuentaAdminActual}
+                      style={[
+                        styles.accountAction,
+                        {
+                          backgroundColor: esCuentaAdminActual
+                            ? theme.cardSecondary
+                            : theme.dangerSoft,
+                          opacity: esCuentaAdminActual ? 0.55 : 1,
+                        },
+                      ]}
+                      onPress={() => confirmarEliminarUsuario(cuenta.email)}
+                    >
+                      <Text
+                        style={[
+                          styles.accountActionText,
+                          {
+                            color: esCuentaAdminActual
+                              ? theme.textMuted
+                              : theme.danger,
+                          },
+                        ]}
+                      >
+                        {t.eliminarCuenta}
+                      </Text>
+                    </TouchableOpacity>
+                    {esCuentaAdminActual && (
+                      <Text
+                        style={[
+                          styles.ownAccountNote,
+                          { color: theme.textMuted },
+                        ]}
+                      >
+                        {t.noEliminarAdminActual}
                       </Text>
                     )}
                   </View>

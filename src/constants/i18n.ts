@@ -20,6 +20,8 @@ export const TRADUCCIONES = {
     errorContrasenaMinima: "La contraseña debe tener al menos 4 caracteres.",
     errorCorreoRegistrado: "Ese correo ya está registrado.",
     errorCredenciales: "Credenciales incorrectas.",
+    errorSincronizacion:
+      "No se pudo sincronizar con la nube. Comprueba tu conexión e inténtalo de nuevo.",
     errorUsuarioInactivo: "Esta cuenta está desactivada. Contacta con un administrador.",
     accesoDemo: "Acceso rápido de prueba",
     accesoAdmin: "Admin",
@@ -97,6 +99,19 @@ export const TRADUCCIONES = {
     desactivarCuenta: "Desactivar cuenta",
     noDesactivarAdminActual:
       "No puedes desactivar tu propia cuenta de administrador.",
+    eliminarCuenta: "Eliminar cuenta",
+    confirmarEliminarCuenta:
+      "¿Seguro que quieres eliminar esta cuenta? Esta acción no se puede deshacer.",
+    noEliminarAdminActual: "No puedes eliminar tu propia cuenta.",
+    ticketsRelacionados: "Tickets relacionados",
+    sinTicketsRelacionados: "No hay tickets relacionados.",
+    buscarTicketRelacionado: "Buscar tickets por título o ID...",
+    desvincular: "Desvincular",
+    historialAccionVincularTicket: "Vinculación de ticket",
+    historialAccionDesvincularTicket: "Desvinculación de ticket",
+    historialTicketRelacionado: "Ticket relacionado",
+    historialAccionComentario: "Nuevo comentario",
+    historialComentarioAnadido: "Comentario añadido",
     errorTicketCompleto:
       "Completa el título, la descripción, la categoría y la importancia.",
     errorTituloMinimo: "El título debe tener al menos 4 caracteres.",
@@ -174,6 +189,8 @@ export const TRADUCCIONES = {
     errorContrasenaMinima: "Password must contain at least 4 characters.",
     errorCorreoRegistrado: "That email is already registered.",
     errorCredenciales: "Invalid credentials.",
+    errorSincronizacion:
+      "Could not sync with the cloud. Check your connection and try again.",
     errorUsuarioInactivo: "This account is disabled. Contact an administrator.",
     accesoDemo: "Quick demo access",
     accesoAdmin: "Admin",
@@ -249,6 +266,19 @@ export const TRADUCCIONES = {
     desactivarCuenta: "Deactivate account",
     noDesactivarAdminActual:
       "You cannot deactivate your own administrator account.",
+    eliminarCuenta: "Delete account",
+    confirmarEliminarCuenta:
+      "Are you sure you want to delete this account? This action cannot be undone.",
+    noEliminarAdminActual: "You cannot delete your own account.",
+    ticketsRelacionados: "Related tickets",
+    sinTicketsRelacionados: "There are no related tickets.",
+    buscarTicketRelacionado: "Search tickets by title or ID...",
+    desvincular: "Unlink",
+    historialAccionVincularTicket: "Ticket linked",
+    historialAccionDesvincularTicket: "Ticket unlinked",
+    historialTicketRelacionado: "Related ticket",
+    historialAccionComentario: "New comment",
+    historialComentarioAnadido: "Comment added",
     errorTicketCompleto:
       "Enter a title, description, category, and priority.",
     errorTituloMinimo: "Title must contain at least 4 characters.",
@@ -324,6 +354,8 @@ export const TRADUCCIONES = {
     errorContrasenaMinima: "Le mot de passe doit contenir au moins 4 caractères.",
     errorCorreoRegistrado: "Cette adresse e-mail est déjà enregistrée.",
     errorCredenciales: "Identifiants incorrects.",
+    errorSincronizacion:
+      "Impossible de synchroniser avec le cloud. Vérifiez votre connexion et réessayez.",
     errorUsuarioInactivo: "Ce compte est désactivé. Contactez un administrateur.",
     accesoDemo: "Accès rapide de démonstration",
     accesoAdmin: "Admin",
@@ -399,6 +431,19 @@ export const TRADUCCIONES = {
     desactivarCuenta: "Désactiver le compte",
     noDesactivarAdminActual:
       "Vous ne pouvez pas désactiver votre propre compte administrateur.",
+    eliminarCuenta: "Supprimer le compte",
+    confirmarEliminarCuenta:
+      "Voulez-vous vraiment supprimer ce compte ? Cette action est irréversible.",
+    noEliminarAdminActual: "Vous ne pouvez pas supprimer votre propre compte.",
+    ticketsRelacionados: "Tickets associés",
+    sinTicketsRelacionados: "Aucun ticket associé.",
+    buscarTicketRelacionado: "Rechercher par titre ou identifiant...",
+    desvincular: "Dissocier",
+    historialAccionVincularTicket: "Ticket associé",
+    historialAccionDesvincularTicket: "Ticket dissocié",
+    historialTicketRelacionado: "Ticket associé",
+    historialAccionComentario: "Nouveau commentaire",
+    historialComentarioAnadido: "Commentaire ajouté",
     errorTicketCompleto:
       "Saisissez un titre, une description, une catégorie et une importance.",
     errorTituloMinimo: "Le titre doit contenir au moins 4 caractères.",

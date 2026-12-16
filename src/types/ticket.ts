@@ -40,6 +40,7 @@ export interface Ticket {
   creadorEmail?: string;
   creadorNombre?: string;
   eliminado?: boolean;
+  ticketsRelacionados?: string[];
   historial?: EventoHistorial[];
   comentarios: Comentario[];
 }

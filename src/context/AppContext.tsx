@@ -35,10 +35,14 @@ interface AppContextType {
     nombre: string,
     email: string,
     password: string,
-  ) => { ok: boolean; error?: ErrorRegistro };
-  actualizarRolUsuario: (email: string, nuevoRol: RolUsuario) => void;
-  alternarEstadoUsuario: (email: string) => void;
-  actualizarPerfil: (nuevoNombre: string, nuevaPassword?: string) => void;
+  ) => Promise<{ ok: boolean; error?: ErrorRegistro | "sincronizacion" }>;
+  actualizarRolUsuario: (email: string, nuevoRol: RolUsuario) => Promise<void>;
+  alternarEstadoUsuario: (email: string) => Promise<void>;
+  actualizarPerfil: (
+    nuevoNombre: string,
+    nuevaPassword?: string,
+  ) => Promise<void>;
+  eliminarUsuario: (email: string) => Promise<void>;
   cerrarSesion: () => void;
   tickets: Ticket[];
   crearTicket: (
@@ -51,7 +55,10 @@ interface AppContextType {
   ) => void;
   actualizarTicket: (id: string, cambios: Partial<Ticket>) => void;
   agregarComentario: (ticketId: string, texto: string) => void;
-  vaciarEliminados: () => void;
+  vincularTickets: (ticketId: string, ticketRelacionadoId: string) => void;
+  desvincularTickets: (ticketId: string, ticketRelacionadoId: string) => void;
+  vaciarEliminados: () => Promise<void>;
+  recargarDatosDesdeNube: () => Promise<void>;
   recargarTicketsDesdeNube: () => Promise<void>;
   isDarkMode: boolean;
   toggleDarkMode: () => void;
@@ -68,6 +75,7 @@ const KEYS = {
   DEMO_TICKETS_INICIALIZADOS: "@houston_demo_tickets_inicializados",
   DARK_MODE: "@houston_dark_mode",
   IDIOMA: "@houston_idioma",
+  USUARIOS_LIMPIEZA_COMPLETADA: "@houston_usuarios_limpieza_completada",
 };
 
 const CUENTAS_INICIALES: CuentaUsuario[] = [
@@ -115,28 +123,30 @@ const normalizarCorreoDemo = (email?: string) => {
   );
 };
 
-const combinarCuentasGuardadas = (guardadas: CuentaUsuario[]) => {
+const combinarCuentasGuardadas = (
+  guardadas: CuentaUsuario[],
+  incluirIniciales = true,
+) => {
   const combinadas = new Map<string, CuentaUsuario>();
+
+  if (incluirIniciales) {
+    CUENTAS_INICIALES.forEach((cuentaInicial) => {
+      combinadas.set(cuentaInicial.email.toLowerCase(), cuentaInicial);
+    });
+  }
 
   guardadas.forEach((cuenta) => {
     const email = normalizarCorreoDemo(cuenta.email);
     if (!email) return;
     const emailNormalizado = email.toLowerCase();
-    if (!combinadas.has(emailNormalizado)) {
-      combinadas.set(emailNormalizado, {
-        ...cuenta,
-        email,
-        password: cuenta.password?.trim() ?? "",
-        rol: cuenta.rol ?? "Cliente",
-        activo: cuenta.activo ?? true,
-      });
-    }
-  });
-
-  CUENTAS_INICIALES.forEach((cuentaInicial) => {
-    combinadas.set(cuentaInicial.email.toLowerCase(), {
-      ...combinadas.get(cuentaInicial.email.toLowerCase()),
-      ...cuentaInicial,
+    const existente = combinadas.get(emailNormalizado);
+    combinadas.set(emailNormalizado, {
+      ...existente,
+      ...cuenta,
+      email,
+      password: cuenta.password?.trim() ?? existente?.password ?? "",
+      rol: cuenta.rol ?? existente?.rol ?? "Cliente",
+      activo: cuenta.activo ?? existente?.activo ?? true,
     });
   });
 
@@ -188,7 +198,16 @@ interface FilaTicketSupabase {
   diagnostico_ia: string | null;
   eliminado: boolean;
   fecha: string;
+  tickets_relacionados: string[] | null;
   created_at?: string;
+}
+
+interface FilaUsuarioSupabase {
+  email: string;
+  password: string;
+  nombre: string;
+  rol: RolUsuario | null;
+  activo: boolean | null;
 }
 
 interface FilaComentarioSupabase {
@@ -224,6 +243,15 @@ const ticketToSupabaseRow = (ticket: Ticket) => ({
   diagnostico_ia: ticket.diagnosticoIA ?? null,
   eliminado: Boolean(ticket.eliminado),
   fecha: ticket.fecha,
+  tickets_relacionados: ticket.ticketsRelacionados ?? [],
+});
+
+const usuarioToSupabaseRow = (usuario: CuentaUsuario) => ({
+  email: usuario.email,
+  password: usuario.password,
+  nombre: usuario.nombre,
+  rol: usuario.rol ?? "Cliente",
+  activo: usuario.activo ?? true,
 });
 
 const comentarioToSupabaseRow = (ticketId: string, c: Comentario) => ({
@@ -306,27 +334,73 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     }
   };
 
+  const sincronizarCuentasASupabase = async (
+    listaCuentas: CuentaUsuario[],
+  ): Promise<boolean> => {
+    if (listaCuentas.length === 0) return true;
+    try {
+      const { error } = await supabase
+        .from("usuarios")
+        .upsert(listaCuentas.map(usuarioToSupabaseRow), { onConflict: "email" });
+      if (error) {
+        console.error(
+          "Error sincronizando usuarios con Supabase:",
+          error.message,
+        );
+        return false;
+      }
+      return true;
+    } catch (error) {
+      console.error("Error de red sincronizando usuarios con Supabase:", error);
+      return false;
+    }
+  };
+
+  const obtenerUsuariosDesdeSupabase = async (): Promise<
+    CuentaUsuario[] | null
+  > => {
+    try {
+      const { data, error } = await supabase.from("usuarios").select("*");
+      if (error) {
+        console.error("Error leyendo usuarios desde Supabase:", error.message);
+        return null;
+      }
+      return ((data ?? []) as FilaUsuarioSupabase[]).map((fila) => ({
+        email: fila.email,
+        password: fila.password,
+        nombre: fila.nombre,
+        rol: fila.rol ?? "Cliente",
+        activo: fila.activo ?? true,
+      }));
+    } catch (error) {
+      console.error("Error de red leyendo usuarios desde Supabase:", error);
+      return null;
+    }
+  };
+
   const obtenerTicketsDesdeSupabase = async (): Promise<Ticket[] | null> => {
     try {
       const [resTickets, resComentarios, resHistorial] = await Promise.all([
         supabase
           .from("tickets")
           .select("*")
-          .order("created_at", { ascending: false }),
+          .order("fecha", { ascending: false }),
         supabase
           .from("ticket_comentarios")
           .select("*")
-          .order("created_at", { ascending: true }),
+          .order("fecha", { ascending: true }),
         supabase
           .from("ticket_historial")
           .select("*")
-          .order("created_at", { ascending: true }),
+          .order("fecha", { ascending: true }),
       ]);
 
-      if (resTickets.error) {
+      if (resTickets.error || resComentarios.error || resHistorial.error) {
         console.error(
-          "Error leyendo tickets desde Supabase:",
-          resTickets.error.message,
+          "Error leyendo los tickets o su actividad desde Supabase:",
+          resTickets.error?.message ??
+            resComentarios.error?.message ??
+            resHistorial.error?.message,
         );
         return null;
       }
@@ -379,6 +453,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           diagnosticoIA: fila.diagnostico_ia ?? undefined,
           eliminado: fila.eliminado,
           fecha: fila.fecha,
+          ticketsRelacionados: Array.isArray(fila.tickets_relacionados)
+            ? fila.tickets_relacionados
+            : [],
           comentarios: comentariosPorTicket.get(fila.id) ?? [],
           historial: historialPorTicket.get(fila.id) ?? [],
         }),
@@ -391,9 +468,75 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   const recargarTicketsDesdeNube = async () => {
     const nube = await obtenerTicketsDesdeSupabase();
-    if (nube) {
+    if (nube !== null) {
       setTickets(nube);
       await AsyncStorage.setItem(KEYS.TICKETS, JSON.stringify(nube));
+    }
+  };
+
+  const recargarDatosDesdeNube = async () => {
+    const [usuariosNube, ticketsNube] = await Promise.all([
+      obtenerUsuariosDesdeSupabase(),
+      obtenerTicketsDesdeSupabase(),
+    ]);
+    if (usuariosNube !== null) {
+      const limpiezaPendiente =
+        (await AsyncStorage.getItem(KEYS.USUARIOS_LIMPIEZA_COMPLETADA)) !==
+        "true";
+      let usuariosActualizados = usuariosNube;
+      if (limpiezaPendiente) {
+        const correosBase = CUENTAS_INICIALES.map(
+          (cuenta) => `"${cuenta.email}"`,
+        ).join(",");
+        let errorLimpieza: string | null = null;
+        try {
+          const { error } = await supabase
+            .from("usuarios")
+            .delete()
+            .not("email", "in", `(${correosBase})`);
+          errorLimpieza = error?.message ?? null;
+        } catch (error) {
+          console.error("Error de red limpiando usuarios antiguos:", error);
+          errorLimpieza = "Error de red";
+        }
+        if (errorLimpieza) {
+          console.error("Error limpiando usuarios antiguos:", errorLimpieza);
+          usuariosActualizados = cuentas;
+        } else {
+          usuariosActualizados = combinarCuentasGuardadas(
+            [
+              ...cuentas.filter((cuenta) =>
+                CUENTAS_INICIALES.some(
+                  (base) =>
+                    base.email.toLowerCase() === cuenta.email.toLowerCase(),
+                ),
+              ),
+              ...usuariosNube.filter((cuenta) =>
+                CUENTAS_INICIALES.some(
+                  (base) =>
+                    base.email.toLowerCase() === cuenta.email.toLowerCase(),
+                ),
+              ),
+            ],
+            true,
+          );
+          if (await sincronizarCuentasASupabase(usuariosActualizados)) {
+            await AsyncStorage.setItem(
+              KEYS.USUARIOS_LIMPIEZA_COMPLETADA,
+              "true",
+            );
+          }
+        }
+      }
+      setCuentas(usuariosActualizados);
+      await AsyncStorage.setItem(
+        KEYS.CUENTAS,
+        JSON.stringify(usuariosActualizados),
+      );
+    }
+    if (ticketsNube !== null) {
+      setTickets(ticketsNube);
+      await AsyncStorage.setItem(KEYS.TICKETS, JSON.stringify(ticketsNube));
     }
   };
 
@@ -402,6 +545,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       try {
         const [
           cuentasGuardadas,
+          limpiezaUsuariosCompletada,
           emailGuardado,
           ticketsGuardados,
           demoTicketsInicializados,
@@ -409,6 +553,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           idiomaGuardado,
         ] = await Promise.all([
           AsyncStorage.getItem(KEYS.CUENTAS),
+          AsyncStorage.getItem(KEYS.USUARIOS_LIMPIEZA_COMPLETADA),
           AsyncStorage.getItem(KEYS.SESION_EMAIL),
           AsyncStorage.getItem(KEYS.TICKETS),
           AsyncStorage.getItem(KEYS.DEMO_TICKETS_INICIALIZADOS),
@@ -422,9 +567,66 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         const cuentasGuardadasArray = Array.isArray(cuentasParseadas)
           ? (cuentasParseadas as CuentaUsuario[])
           : [];
-        const cuentasActualizadas = combinarCuentasGuardadas(
-          cuentasGuardadasArray,
-        );
+        const cuentasNormalizadas = cuentasGuardadasArray.map((cuenta) => ({
+          ...cuenta,
+          email: normalizarCorreoDemo(cuenta.email) ?? cuenta.email,
+        }));
+        const limpiezaPendiente = limpiezaUsuariosCompletada !== "true";
+        const cuentasLocales = limpiezaPendiente
+          ? cuentasNormalizadas.filter((cuenta) =>
+              CUENTAS_INICIALES.some(
+                (base) =>
+                  base.email.toLowerCase() === cuenta.email.toLowerCase(),
+              ),
+            )
+          : cuentasNormalizadas;
+        const usuariosRemotos = await obtenerUsuariosDesdeSupabase();
+        let cuentasActualizadas: CuentaUsuario[];
+
+        if (limpiezaPendiente) {
+          cuentasActualizadas = combinarCuentasGuardadas(
+            [
+              ...cuentasLocales,
+              ...(usuariosRemotos ?? []).filter((cuenta) =>
+                CUENTAS_INICIALES.some(
+                  (base) =>
+                    base.email.toLowerCase() === cuenta.email.toLowerCase(),
+                ),
+              ),
+            ],
+            true,
+          );
+          if (usuariosRemotos !== null) {
+            const correosBase = CUENTAS_INICIALES.map(
+              (cuenta) => `"${cuenta.email}"`,
+            ).join(",");
+            const { error: errorLimpieza } = await supabase
+              .from("usuarios")
+              .delete()
+              .not("email", "in", `(${correosBase})`);
+            if (errorLimpieza) {
+              console.error(
+                "Error limpiando usuarios antiguos en Supabase:",
+                errorLimpieza.message,
+              );
+            } else if (await sincronizarCuentasASupabase(cuentasActualizadas)) {
+              await AsyncStorage.setItem(
+                KEYS.USUARIOS_LIMPIEZA_COMPLETADA,
+                "true",
+              );
+            }
+          }
+        } else if (usuariosRemotos !== null && usuariosRemotos.length > 0) {
+          cuentasActualizadas = combinarCuentasGuardadas(
+            usuariosRemotos,
+            false,
+          );
+        } else {
+          cuentasActualizadas = combinarCuentasGuardadas(cuentasLocales, false);
+          if (usuariosRemotos !== null && cuentasActualizadas.length > 0) {
+            await sincronizarCuentasASupabase(cuentasActualizadas);
+          }
+        }
         setCuentas(cuentasActualizadas);
         if (emailGuardado) {
           const correoSesion = normalizarCorreoDemo(emailGuardado);
@@ -514,45 +716,71 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     nombre: string,
     email: string,
     password: string,
-  ): { ok: boolean; error?: ErrorRegistro } => {
+  ): Promise<{ ok: boolean; error?: ErrorRegistro | "sincronizacion" }> => {
     const errorValidacion = validarDatosRegistro(nombre, email, password);
-    if (errorValidacion) return { ok: false, error: errorValidacion };
+    if (errorValidacion) {
+      return Promise.resolve({ ok: false, error: errorValidacion });
+    }
     const nombreNormalizado = nombre.trim();
     const emailNormalizado = email.trim();
     const existe = cuentas.some(
       (c) => c.email.toLowerCase() === emailNormalizado.toLowerCase(),
     );
     if (existe) {
-      return { ok: false, error: "duplicado" };
+      return Promise.resolve({ ok: false, error: "duplicado" });
     }
-    const actualizadas = [
-      ...cuentas,
-      {
+    return (async () => {
+      const nuevaCuenta: CuentaUsuario = {
         nombre: nombreNormalizado,
         email: emailNormalizado,
         password,
-        rol: "Cliente" as const,
+        rol: "Cliente",
         activo: true,
-      },
-    ];
-    guardarCuentas(actualizadas);
-    setSesionEmail(emailNormalizado);
-    AsyncStorage.setItem(KEYS.SESION_EMAIL, emailNormalizado);
-    return { ok: true };
+      };
+      const { error } = await supabase
+        .from("usuarios")
+        .insert(usuarioToSupabaseRow(nuevaCuenta));
+      if (error) {
+        console.error("Error registrando usuario en Supabase:", error.message);
+        return {
+          ok: false,
+          error: error.code === "23505" ? "duplicado" : "sincronizacion",
+        };
+      }
+      await guardarCuentas([...cuentas, nuevaCuenta]);
+      setSesionEmail(emailNormalizado);
+      await AsyncStorage.setItem(KEYS.SESION_EMAIL, emailNormalizado);
+      return { ok: true };
+    })();
   };
 
-  const actualizarRolUsuario = (email: string, nuevoRol: RolUsuario) => {
-    if (usuarioActual?.rol !== "Admin") return;
+  const actualizarRolUsuario = async (
+    email: string,
+    nuevoRol: RolUsuario,
+  ) => {
+    if (usuarioActual?.rol !== "Admin") {
+      throw new Error("Solo un administrador puede cambiar roles.");
+    }
     const actualizadas = cuentas.map((cuenta) =>
       cuenta.email.toLowerCase() === email.toLowerCase()
         ? { ...cuenta, rol: nuevoRol }
         : cuenta,
     );
-    guardarCuentas(actualizadas);
+    await guardarCuentas(actualizadas);
+    const { error } = await supabase
+      .from("usuarios")
+      .update({ rol: nuevoRol })
+      .eq("email", email);
+    if (error) {
+      console.error("Error actualizando el rol en Supabase:", error.message);
+      throw error;
+    }
   };
 
-  const alternarEstadoUsuario = (email: string) => {
-    if (usuarioActual?.rol !== "Admin") return;
+  const alternarEstadoUsuario = async (email: string) => {
+    if (usuarioActual?.rol !== "Admin") {
+      throw new Error("Solo un administrador puede cambiar el estado.");
+    }
     const cuentaObjetivo = cuentas.find(
       (cuenta) => cuenta.email.toLowerCase() === email.toLowerCase(),
     );
@@ -564,26 +792,72 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     ) {
       return;
     }
+    const nuevoEstado = !(cuentaObjetivo.activo ?? true);
     const actualizadas = cuentas.map((cuenta) =>
       cuenta.email.toLowerCase() === email.toLowerCase()
-        ? { ...cuenta, activo: !(cuenta.activo ?? true) }
+        ? { ...cuenta, activo: nuevoEstado }
         : cuenta,
     );
-    guardarCuentas(actualizadas);
+    await guardarCuentas(actualizadas);
+    const { error } = await supabase
+      .from("usuarios")
+      .update({ activo: nuevoEstado })
+      .eq("email", email);
+    if (error) {
+      console.error("Error actualizando el estado en Supabase:", error.message);
+      throw error;
+    }
   };
 
-  const actualizarPerfil = (nuevoNombre: string, nuevaPassword?: string) => {
+  const actualizarPerfil = async (
+    nuevoNombre: string,
+    nuevaPassword?: string,
+  ) => {
     if (!usuarioActual) return;
+    const cambios: { nombre: string; password?: string } = {
+      nombre: nuevoNombre.trim() || usuarioActual.nombre,
+    };
+    if (nuevaPassword?.trim()) cambios.password = nuevaPassword.trim();
     const actualizadas = cuentas.map((c) =>
       c.email.toLowerCase() === usuarioActual.email.toLowerCase()
         ? {
             ...c,
-            nombre: nuevoNombre.trim() || c.nombre,
-            password: nuevaPassword?.trim() ? nuevaPassword.trim() : c.password,
+            nombre: cambios.nombre,
+            password: cambios.password ?? c.password,
           }
         : c,
     );
-    guardarCuentas(actualizadas);
+    await guardarCuentas(actualizadas);
+    const { error } = await supabase
+      .from("usuarios")
+      .update(cambios)
+      .eq("email", usuarioActual.email);
+    if (error) {
+      console.error("Error actualizando el perfil en Supabase:", error.message);
+      throw error;
+    }
+  };
+
+  const eliminarUsuario = async (email: string) => {
+    if (usuarioActual?.rol !== "Admin") {
+      throw new Error("Solo un administrador puede eliminar usuarios.");
+    }
+    if (usuarioActual.email.toLowerCase() === email.toLowerCase()) {
+      throw new Error("No puedes eliminar tu propia cuenta.");
+    }
+    const { error } = await supabase
+      .from("usuarios")
+      .delete()
+      .eq("email", email);
+    if (error) {
+      console.error("Error eliminando el usuario en Supabase:", error.message);
+      throw error;
+    }
+    await guardarCuentas(
+      cuentas.filter(
+        (cuenta) => cuenta.email.toLowerCase() !== email.toLowerCase(),
+      ),
+    );
   };
 
   const cerrarSesion = async () => {
@@ -645,6 +919,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   const agregarComentario = (ticketId: string, texto: string) => {
     if (!texto.trim()) return;
+    const ticketActual = tickets.find((ticket) => ticket.id === ticketId);
+    if (!ticketActual) return;
     const nuevoComentario: Comentario = {
       id: Date.now().toString(),
       autor: usuarioActual?.nombre || "Técnico",
@@ -653,35 +929,140 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       texto: texto.trim(),
       fecha: new Date().toLocaleString(),
     };
+    const eventoHistorial: EventoHistorial = {
+      id: `${Date.now()}-${ticketId}`,
+      usuarioNombre: usuarioActual?.nombre || "Técnico",
+      usuarioRol: usuarioActual?.rol ?? "Tecnico",
+      accion: "Nuevo comentario",
+      detalle: `Comentario añadido: ${texto.trim()}`,
+      fecha: new Date().toLocaleString(),
+    };
 
     const actualizados = tickets.map((t) =>
       t.id === ticketId
-        ? { ...t, comentarios: [...(t.comentarios || []), nuevoComentario] }
+        ? {
+            ...t,
+            comentarios: [...(t.comentarios || []), nuevoComentario],
+            historial: [...(t.historial ?? []), eventoHistorial],
+          }
         : t,
     );
     void guardarTickets(actualizados);
   };
 
-  const vaciarEliminados = () => {
-    const eliminadosIds = tickets.filter((t) => t.eliminado).map((t) => t.id);
-    const filtrados = tickets.filter((t) => !t.eliminado);
-    setTickets(filtrados);
-    void AsyncStorage.setItem(KEYS.TICKETS, JSON.stringify(filtrados));
+  const cambiarRelacionTickets = (
+    ticketId: string,
+    ticketRelacionadoId: string,
+    vincular: boolean,
+  ) => {
+    if (ticketId === ticketRelacionadoId) return;
+    const ticket = tickets.find(
+      (item) => item.id === ticketId && !item.eliminado,
+    );
+    const relacionado = tickets.find(
+      (item) => item.id === ticketRelacionadoId && !item.eliminado,
+    );
+    if (!ticket || !relacionado) return;
 
-    if (eliminadosIds.length > 0) {
-      void supabase
+    const yaRelacionado =
+      (ticket.ticketsRelacionados ?? []).includes(ticketRelacionadoId) &&
+      (relacionado.ticketsRelacionados ?? []).includes(ticketId);
+    const noRelacionado =
+      !(ticket.ticketsRelacionados ?? []).includes(ticketRelacionadoId) &&
+      !(relacionado.ticketsRelacionados ?? []).includes(ticketId);
+    if ((vincular && yaRelacionado) || (!vincular && noRelacionado)) return;
+
+    const accion = vincular
+      ? "Vinculación de ticket"
+      : "Desvinculación de ticket";
+    const fecha = new Date().toLocaleString();
+    const evento = (id: string, otroId: string): EventoHistorial => ({
+      id: `${Date.now()}-${id}`,
+      usuarioNombre: usuarioActual?.nombre || "Sistema",
+      usuarioRol: usuarioActual?.rol ?? "Cliente",
+      accion,
+      detalle: `Ticket relacionado: ${otroId}`,
+      fecha,
+    });
+    const actualizados = tickets.map((item) => {
+      if (item.id !== ticketId && item.id !== ticketRelacionadoId) return item;
+      const otroId = item.id === ticketId ? ticketRelacionadoId : ticketId;
+      const ids = new Set(item.ticketsRelacionados ?? []);
+      if (vincular) ids.add(otroId);
+      else ids.delete(otroId);
+      return {
+        ...item,
+        ticketsRelacionados: Array.from(ids),
+        historial: [
+          ...(item.historial ?? []),
+          evento(item.id, otroId),
+        ],
+      };
+    });
+    void guardarTickets(actualizados);
+  };
+
+  const vincularTickets = (ticketId: string, ticketRelacionadoId: string) =>
+    cambiarRelacionTickets(ticketId, ticketRelacionadoId, true);
+
+  const desvincularTickets = (ticketId: string, ticketRelacionadoId: string) =>
+    cambiarRelacionTickets(ticketId, ticketRelacionadoId, false);
+
+  const vaciarEliminados = async () => {
+    const eliminadosIds = tickets.filter((t) => t.eliminado).map((t) => t.id);
+    if (eliminadosIds.length === 0) return;
+
+    const idsEliminados = new Set(eliminadosIds);
+    const idsEliminadosLista = Array.from(idsEliminados);
+    const filtrados = tickets
+      .filter((ticket) => !ticket.eliminado)
+      .map((ticket) => ({
+        ...ticket,
+        ticketsRelacionados: (ticket.ticketsRelacionados ?? []).filter(
+          (id) => !idsEliminados.has(id),
+        ),
+      }));
+    const ticketsConRelacionActualizada = filtrados.filter((ticket) =>
+      (tickets.find((anterior) => anterior.id === ticket.id)
+        ?.ticketsRelacionados ?? []).some((id) => idsEliminados.has(id)),
+    );
+
+    for (const ticket of ticketsConRelacionActualizada) {
+      const { error } = await supabase
         .from("tickets")
-        .delete()
-        .in("id", eliminadosIds)
-        .then(({ error }) => {
-          if (error) {
-            console.error(
-              "Error eliminando tickets en Supabase:",
-              error.message,
-            );
-          }
-        });
+        .update({ tickets_relacionados: ticket.ticketsRelacionados ?? [] })
+        .eq("id", ticket.id);
+      if (error) {
+        console.error(
+          "Error limpiando relaciones de tickets en Supabase:",
+          error.message,
+        );
+        throw error;
+      }
     }
+
+    for (const tabla of ["ticket_comentarios", "ticket_historial"] as const) {
+      const { error } = await supabase
+        .from(tabla)
+        .delete()
+        .in("ticket_id", idsEliminadosLista);
+      if (error) {
+        console.error(`Error limpiando ${tabla} en Supabase:`, error.message);
+        throw error;
+      }
+    }
+
+    const { error } = await supabase
+      .from("tickets")
+      .delete()
+      .in("id", idsEliminadosLista);
+    if (error) {
+      console.error("Error eliminando tickets en Supabase:", error.message);
+      throw error;
+    }
+
+    setTickets(filtrados);
+    await AsyncStorage.setItem(KEYS.TICKETS, JSON.stringify(filtrados));
   };
 
   const toggleDarkMode = async () => {
@@ -709,12 +1090,16 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         actualizarRolUsuario,
         alternarEstadoUsuario,
         actualizarPerfil,
+        eliminarUsuario,
         cerrarSesion,
         tickets,
         crearTicket,
         actualizarTicket,
         agregarComentario,
+        vincularTickets,
+        desvincularTickets,
         vaciarEliminados,
+        recargarDatosDesdeNube,
         recargarTicketsDesdeNube,
         isDarkMode,
         toggleDarkMode,
