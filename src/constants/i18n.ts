@@ -112,6 +112,16 @@ export const TRADUCCIONES = {
     historialTicketRelacionado: "Ticket relacionado",
     historialAccionComentario: "Nuevo comentario",
     historialComentarioAnadido: "Comentario añadido",
+    eliminarTicket: "Eliminar ticket",
+    confirmarEliminarTicket:
+      "¿Quieres mover este ticket a eliminados? Podrás purgarlo desde Mantenimiento.",
+    errorEliminarTicket: "No se pudo eliminar el ticket. Inténtalo de nuevo.",
+    historialAccionCierreArchivado: "Cierre y archivado",
+    historialAccionEliminacionTicket: "Eliminación lógica",
+    historialDetalleCierreArchivado:
+      "Ticket cerrado y movido a eliminados/archivados.",
+    historialDetalleEliminacionTicket:
+      "Ticket movido a eliminados/archivados.",
     errorTicketCompleto:
       "Completa el título, la descripción, la categoría y la importancia.",
     errorTituloMinimo: "El título debe tener al menos 4 caracteres.",
@@ -279,6 +289,16 @@ export const TRADUCCIONES = {
     historialTicketRelacionado: "Related ticket",
     historialAccionComentario: "New comment",
     historialComentarioAnadido: "Comment added",
+    eliminarTicket: "Delete ticket",
+    confirmarEliminarTicket:
+      "Move this ticket to deleted items? You can permanently purge it from Maintenance.",
+    errorEliminarTicket: "Could not delete the ticket. Please try again.",
+    historialAccionCierreArchivado: "Closed and archived",
+    historialAccionEliminacionTicket: "Soft deletion",
+    historialDetalleCierreArchivado:
+      "Ticket closed and moved to deleted/archived items.",
+    historialDetalleEliminacionTicket:
+      "Ticket moved to deleted/archived items.",
     errorTicketCompleto:
       "Enter a title, description, category, and priority.",
     errorTituloMinimo: "Title must contain at least 4 characters.",
@@ -444,6 +464,17 @@ export const TRADUCCIONES = {
     historialTicketRelacionado: "Ticket associé",
     historialAccionComentario: "Nouveau commentaire",
     historialComentarioAnadido: "Commentaire ajouté",
+    eliminarTicket: "Supprimer le ticket",
+    confirmarEliminarTicket:
+      "Déplacer ce ticket vers les éléments supprimés ? Vous pourrez le purger définitivement dans Maintenance.",
+    errorEliminarTicket:
+      "Impossible de supprimer le ticket. Veuillez réessayer.",
+    historialAccionCierreArchivado: "Fermeture et archivage",
+    historialAccionEliminacionTicket: "Suppression logique",
+    historialDetalleCierreArchivado:
+      "Ticket fermé et déplacé vers les éléments supprimés/archivés.",
+    historialDetalleEliminacionTicket:
+      "Ticket déplacé vers les éléments supprimés/archivés.",
     errorTicketCompleto:
       "Saisissez un titre, une description, une catégorie et une importance.",
     errorTituloMinimo: "Le titre doit contenir au moins 4 caractères.",

@@ -9,6 +9,7 @@ import {
   crearTicketConHistorial,
   crearTicketsDemostracion,
   ErrorRegistro,
+  registrarEventoHistorial,
   validarDatosRegistro,
   validarDatosTicket,
 } from "../services/ticketFlow";
@@ -54,6 +55,7 @@ interface AppContextType {
     imagenUri?: string,
   ) => void;
   actualizarTicket: (id: string, cambios: Partial<Ticket>) => void;
+  eliminarTicket: (ticketId: string) => Promise<void>;
   agregarComentario: (ticketId: string, texto: string) => void;
   vincularTickets: (ticketId: string, ticketRelacionadoId: string) => void;
   desvincularTickets: (ticketId: string, ticketRelacionadoId: string) => void;
@@ -911,10 +913,108 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       usuarioActual,
     );
     if (!ticketActualizado) return;
-    const actualizados = tickets.map((t) =>
-      t.id === id ? ticketActualizado : t,
-    );
+    const cerrarYArchivar =
+      cambios.estado === "Cerrado" &&
+      ticketActual.estado !== "Cerrado" &&
+      !ticketActual.eliminado;
+    const ticketGuardado = cerrarYArchivar
+      ? {
+          ...registrarEventoHistorial(
+            ticketActualizado,
+            usuarioActual,
+            "Cierre y archivado",
+            "Ticket cerrado y movido a eliminados/archivados",
+          ),
+          eliminado: true,
+          ticketsRelacionados: [],
+        }
+      : ticketActualizado;
+    const actualizados = tickets.map((t) => {
+      if (t.id === id) return ticketGuardado;
+      if (cerrarYArchivar && (t.ticketsRelacionados ?? []).includes(id)) {
+        return {
+          ...t,
+          ticketsRelacionados: (t.ticketsRelacionados ?? []).filter(
+            (ticketId) => ticketId !== id,
+          ),
+        };
+      }
+      return t;
+    });
     void guardarTickets(actualizados);
+    if (cerrarYArchivar) {
+      void supabase
+        .from("tickets")
+        .update({
+          estado: "Cerrado",
+          eliminado: true,
+          tickets_relacionados: [],
+        })
+        .eq("id", String(id))
+        .then(({ error }) => {
+          if (error) {
+            console.error(
+              "Error cerrando y archivando el ticket en Supabase:",
+              error.message,
+            );
+          }
+        }, (error: unknown) => {
+          console.error(
+            "Error de red cerrando y archivando el ticket en Supabase:",
+            error,
+          );
+        });
+    }
+  };
+
+  const eliminarTicket = async (ticketId: string) => {
+    const ticket = tickets.find((item) => item.id === ticketId);
+    if (!ticket || ticket.eliminado) return;
+    const puedeEliminar =
+      usuarioActual?.rol === "Admin" ||
+      usuarioActual?.rol === "Tecnico" ||
+      (usuarioActual?.rol === "Cliente" &&
+        ticket.creadorEmail?.toLowerCase() ===
+          usuarioActual.email.toLowerCase());
+    if (!puedeEliminar) {
+      throw new Error("No tienes permiso para eliminar este ticket.");
+    }
+
+    const ticketConHistorial = registrarEventoHistorial(
+      ticket,
+      usuarioActual,
+      "Eliminación lógica",
+      "Ticket movido a eliminados/archivados",
+    );
+    const ticketEliminado: Ticket = {
+      ...ticketConHistorial,
+      eliminado: true,
+      ticketsRelacionados: [],
+    };
+    const actualizados = tickets.map((item) => {
+      if (item.id === ticketId) return ticketEliminado;
+      if ((item.ticketsRelacionados ?? []).includes(ticketId)) {
+        return {
+          ...item,
+          ticketsRelacionados: (item.ticketsRelacionados ?? []).filter(
+            (id) => id !== ticketId,
+          ),
+        };
+      }
+      return item;
+    });
+    await guardarTickets(actualizados);
+    const { error } = await supabase
+      .from("tickets")
+      .update({ eliminado: true, tickets_relacionados: [] })
+      .eq("id", String(ticketId));
+    if (error) {
+      console.error(
+        "Error marcando el ticket como eliminado en Supabase:",
+        error.message,
+      );
+      throw error;
+    }
   };
 
   const agregarComentario = (ticketId: string, texto: string) => {
@@ -1010,8 +1110,6 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   const vaciarEliminados = async () => {
     const eliminadosIds = tickets.filter((t) => t.eliminado).map((t) => t.id);
-    if (eliminadosIds.length === 0) return;
-
     const idsEliminados = new Set(eliminadosIds);
     const idsEliminadosLista = Array.from(idsEliminados);
     const filtrados = tickets
@@ -1041,21 +1139,35 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       }
     }
 
-    for (const tabla of ["ticket_comentarios", "ticket_historial"] as const) {
-      const { error } = await supabase
-        .from(tabla)
-        .delete()
-        .in("ticket_id", idsEliminadosLista);
-      if (error) {
-        console.error(`Error limpiando ${tabla} en Supabase:`, error.message);
-        throw error;
+    if (idsEliminadosLista.length > 0) {
+      const { error: errorMarcado } = await supabase
+        .from("tickets")
+        .update({ eliminado: true })
+        .in("id", idsEliminadosLista);
+      if (errorMarcado) {
+        console.error(
+          "Error sincronizando tickets eliminados con Supabase:",
+          errorMarcado.message,
+        );
+        throw errorMarcado;
+      }
+
+      for (const tabla of ["ticket_comentarios", "ticket_historial"] as const) {
+        const { error } = await supabase
+          .from(tabla)
+          .delete()
+          .in("ticket_id", idsEliminadosLista);
+        if (error) {
+          console.error(`Error limpiando ${tabla} en Supabase:`, error.message);
+          throw error;
+        }
       }
     }
 
     const { error } = await supabase
       .from("tickets")
       .delete()
-      .in("id", idsEliminadosLista);
+      .eq("eliminado", true);
     if (error) {
       console.error("Error eliminando tickets en Supabase:", error.message);
       throw error;
@@ -1095,6 +1207,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         tickets,
         crearTicket,
         actualizarTicket,
+        eliminarTicket,
         agregarComentario,
         vincularTickets,
         desvincularTickets,

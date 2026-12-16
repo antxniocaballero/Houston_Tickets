@@ -1,6 +1,7 @@
 import { useState } from "react";
 import {
   ActivityIndicator,
+  Alert,
   Image,
   KeyboardAvoidingView,
   Modal,
@@ -50,6 +51,7 @@ export function TicketDetailModal({
     tickets,
     vincularTickets,
     desvincularTickets,
+    eliminarTicket,
   } = useApp();
   const [nuevoComentario, setNuevoComentario] = useState("");
   const [analizando, setAnalizando] = useState(false);
@@ -87,6 +89,14 @@ export function TicketDetailModal({
       `${item.id} ${item.titulo}`.toLowerCase().includes(consulta)
     );
   });
+  const puedeEliminarTicket = Boolean(
+    ticket &&
+      (usuarioActual?.rol === "Admin" ||
+        usuarioActual?.rol === "Tecnico" ||
+        (usuarioActual?.rol === "Cliente" &&
+          ticket.creadorEmail?.toLowerCase() ===
+            usuarioActual.email.toLowerCase())),
+  );
   const etiquetasEstado: Record<EstadoTicket, string> = {
     Abierto: t.estadoAbierto,
     "En curso": t.estadoEnCurso,
@@ -123,6 +133,8 @@ export function TicketDetailModal({
       "Vinculación de ticket": t.historialAccionVincularTicket,
       "Desvinculación de ticket": t.historialAccionDesvincularTicket,
       "Nuevo comentario": t.historialAccionComentario,
+      "Cierre y archivado": t.historialAccionCierreArchivado,
+      "Eliminación lógica": t.historialAccionEliminacionTicket,
     })[accion] ?? accion;
   const traducirEstadoEvento = (estado: string) =>
     ESTADOS.includes(estado as EstadoTicket)
@@ -162,6 +174,12 @@ export function TicketDetailModal({
     if (detalle.startsWith("Comentario añadido: ")) {
       return `${t.historialComentarioAnadido}: ${detalle.slice("Comentario añadido: ".length)}`;
     }
+    if (detalle === "Ticket cerrado y movido a eliminados/archivados") {
+      return t.historialDetalleCierreArchivado;
+    }
+    if (detalle === "Ticket movido a eliminados/archivados") {
+      return t.historialDetalleEliminacionTicket;
+    }
     if (accion === "Edición de prioridad/categoría") {
       const separador = detalle.indexOf(": ");
       if (separador >= 0) {
@@ -199,6 +217,25 @@ export function TicketDetailModal({
     if (!ticket || !nuevoComentario.trim()) return;
     onAddComment(ticket.id, nuevoComentario);
     setNuevoComentario("");
+  };
+
+  const confirmarEliminarTicket = () => {
+    if (!ticket) return;
+    Alert.alert("Houston Tickets", t.confirmarEliminarTicket, [
+      { text: t.cancelar, style: "cancel" },
+      {
+        text: t.eliminarTicket,
+        style: "destructive",
+        onPress: () => {
+          void eliminarTicket(ticket.id)
+            .then(onClose)
+            .catch((error: unknown) => {
+              console.error("Error eliminando ticket:", error);
+              Alert.alert("Houston Tickets", t.errorEliminarTicket);
+            });
+        },
+      },
+    ]);
   };
 
   return (
@@ -344,6 +381,25 @@ export function TicketDetailModal({
                   </Text>
                 </TouchableOpacity>
               ))}
+              {puedeEliminarTicket && (
+                <TouchableOpacity
+                  accessibilityRole="button"
+                  style={[
+                    styles.deleteTicketButton,
+                    { backgroundColor: theme.dangerSoft },
+                  ]}
+                  onPress={confirmarEliminarTicket}
+                >
+                  <Text
+                    style={[
+                      styles.deleteTicketButtonText,
+                      { color: theme.danger },
+                    ]}
+                  >
+                    {t.eliminarTicket}
+                  </Text>
+                </TouchableOpacity>
+              )}
 
               {/* Copiloto IA */}
               <View
@@ -775,6 +831,13 @@ const styles = StyleSheet.create({
     paddingVertical: 10,
     borderBottomWidth: 1,
   },
+  deleteTicketButton: {
+    alignItems: "center",
+    borderRadius: 12,
+    marginTop: 16,
+    paddingVertical: 12,
+  },
+  deleteTicketButtonText: { fontSize: 14, fontWeight: "700" },
   aiSection: { marginTop: 16, borderRadius: 14, padding: 14, borderWidth: 1 },
   aiHeader: {
     flexDirection: "row",
